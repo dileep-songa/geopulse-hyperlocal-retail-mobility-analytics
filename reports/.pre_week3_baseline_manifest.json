@@ -1,0 +1,373 @@
+{
+  "manifest_schema_version": "1.0.0",
+  "generated_at_utc": "2026-11-26T12:01:29.226033+00:00",
+  "baseline_git_commit_sha": "270541aa6b332e57a79d2e6f9aa0c52cd69448ef",
+  "baseline_git_commit_short": "270541a",
+  "branch": "main",
+  "total_files_hashed": 70,
+  "total_bytes_hashed": 27229300,
+  "included_directory_roots": [
+    "data/raw",
+    "data/reference",
+    "data/processed",
+    "reports"
+  ],
+  "exclusion_rules": [
+    "Exclude .git/ directories",
+    "Exclude .gitkeep placeholders",
+    "Exclude destination manifest itself (reports/.pre_week3_baseline_manifest.json and temp files)",
+    "Do not follow symlinks outside repository"
+  ],
+  "files": [
+    {
+      "path": "data/processed/benchmark_100k_run1/benchmark_manifest.json",
+      "size_bytes": 6241,
+      "sha256": "a367f7c7ce5ed85a60d38b7fd56610fc79f9a8ac2907ca2271aa5b98b461eded"
+    },
+    {
+      "path": "data/processed/benchmark_100k_run1/store_catchment_memberships/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/benchmark_100k_run1/store_catchment_memberships/part-00000-76476a35-c2ba-4763-908a-8f88694c4e22-c000.csv",
+      "size_bytes": 4609212,
+      "sha256": "52b0a5bc851afc4f5c5e33fe756228d453c7eac51ea94102a0cf54dc47460a04"
+    },
+    {
+      "path": "data/processed/benchmark_100k_run1/store_catchment_memberships/part-00001-76476a35-c2ba-4763-908a-8f88694c4e22-c000.csv",
+      "size_bytes": 2874590,
+      "sha256": "97ed540a468788def2ffd21cd3eadbad8db4f7cdd429cba1578739cc99fe384e"
+    },
+    {
+      "path": "data/processed/benchmark_100k_run1/store_catchment_summary/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/benchmark_100k_run1/store_catchment_summary/part-00000-7515486d-ad84-4830-9cec-fbf70147d450-c000.csv",
+      "size_bytes": 242,
+      "sha256": "afc6e6e4920a20632d8333aedf0a275be29b8a8a3210f377e9d40b8a14f780b7"
+    },
+    {
+      "path": "data/processed/benchmark_100k_run1/store_catchments/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/benchmark_100k_run1/store_catchments/part-00000-893630f6-8478-4fcd-ab2a-c87ba36b5f99-c000.csv",
+      "size_bytes": 5297,
+      "sha256": "808c47d6e7e5d39b7efd118feea5ea2b6482ee70bb360080e3c9efb4f9ebc9d5"
+    },
+    {
+      "path": "data/processed/benchmark_100k_run1_failed_20261125_204808/benchmark_manifest.json",
+      "size_bytes": 4498,
+      "sha256": "2fb6e0b344bfb27be52df21d8529ac86238c4a4a73c408b6e3a5f9a0bd298d59"
+    },
+    {
+      "path": "data/processed/benchmark_100k_run1_failed_20261125_205232/benchmark_manifest.json",
+      "size_bytes": 23496,
+      "sha256": "09a15dfd082aad7e330ffcb4af1ca6a0304a5601fe1602c125120f8d21293128"
+    },
+    {
+      "path": "data/processed/benchmark_100k_run1_failed_20261125_215851/benchmark_manifest.json",
+      "size_bytes": 17531,
+      "sha256": "8d89e0238bad96691ef5da28ab7c95e7a82a2b9df4d66d18bf9aa1d3e8a3fe9f"
+    },
+    {
+      "path": "data/processed/store_catchment_memberships/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/store_catchment_memberships/part-00000.csv",
+      "size_bytes": 700502,
+      "sha256": "6aba56572bcfc78bf155bc7b3ca96c6e4e9574272b41c64bdecb72b0fe1376e8"
+    },
+    {
+      "path": "data/processed/store_catchment_summary/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/store_catchment_summary/part-00000.csv",
+      "size_bytes": 228,
+      "sha256": "a76a4d439d0cb1aaa0730a780304fc2853659619192d2dfae41e2dce23ff9f57"
+    },
+    {
+      "path": "data/processed/store_catchments/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/store_catchments/part-00000.csv",
+      "size_bytes": 5293,
+      "sha256": "0ec9dfa2850e95dc9748fcf4965626577f44e4bbc5c59813073d7daa646b5ca5"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/daily_store_summary/._SUCCESS.crc",
+      "size_bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/daily_store_summary/.part-00000-8ce38780-2f69-42da-bcab-ba1bd9af1045-c000.csv.crc",
+      "size_bytes": 12,
+      "sha256": "1f9a5b5d5cfc036139035652556d49b3d709d92e352c9864f31d11e7523e394f"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/daily_store_summary/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/daily_store_summary/part-00000-8ce38780-2f69-42da-bcab-ba1bd9af1045-c000.csv",
+      "size_bytes": 506,
+      "sha256": "6195758d3fda0208c69f619a809b53348ad34ac637466232070504d5e2533a3f"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/hourly_store_activity/._SUCCESS.crc",
+      "size_bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/hourly_store_activity/.part-00000-cb966ea0-91e6-450d-9d4a-7da1ffd3e806-c000.csv.crc",
+      "size_bytes": 40,
+      "sha256": "f49ea57329bab3c40308930528bd9e9ef18e669f2e5fcbadcb9e9e2cd3a366c4"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/hourly_store_activity/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/hourly_store_activity/part-00000-cb966ea0-91e6-450d-9d4a-7da1ffd3e806-c000.csv",
+      "size_bytes": 3717,
+      "sha256": "1d53d75c5d361d95a8f88de3b8b8be1f5ebac7c33d0d6a6d660b20f1c54e9dda"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/store_overlap_summary/._SUCCESS.crc",
+      "size_bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/store_overlap_summary/.part-00000-8389ddec-4849-4d7a-8950-57d835d8ef0f-c000.csv.crc",
+      "size_bytes": 12,
+      "sha256": "c0676ccbd3e1bd62f16702905e0fdd78f139aa388d40306662a35bf750ad655c"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/store_overlap_summary/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/store_overlap_summary/part-00000-8389ddec-4849-4d7a-8950-57d835d8ef0f-c000.csv",
+      "size_bytes": 315,
+      "sha256": "eaf6aaccc01ebc48b1bf9d00641fce17d0997ab3492252f2eddea523f61f9f11"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/store_time_of_day_activity/._SUCCESS.crc",
+      "size_bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/store_time_of_day_activity/.part-00000-f350b7fd-c89b-4e7a-9a35-21d253379a98-c000.csv.crc",
+      "size_bytes": 16,
+      "sha256": "de734effd0e3964ac96e7fb030adabb6de8480bfc497a34cc4196d98452351b4"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/store_time_of_day_activity/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics/store_time_of_day_activity/part-00000-f350b7fd-c89b-4e7a-9a35-21d253379a98-c000.csv",
+      "size_bytes": 713,
+      "sha256": "c376ab1a8133c76b7065468b1c509a55bee17de274905c032db2258c2d7b92b9"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/daily_store_summary/._SUCCESS.crc",
+      "size_bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/daily_store_summary/.part-00000-9558715b-3e4b-4913-a687-9ac79f2a72f0-c000.csv.crc",
+      "size_bytes": 12,
+      "sha256": "1f9a5b5d5cfc036139035652556d49b3d709d92e352c9864f31d11e7523e394f"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/daily_store_summary/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/daily_store_summary/part-00000-9558715b-3e4b-4913-a687-9ac79f2a72f0-c000.csv",
+      "size_bytes": 506,
+      "sha256": "6195758d3fda0208c69f619a809b53348ad34ac637466232070504d5e2533a3f"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/hourly_store_activity/._SUCCESS.crc",
+      "size_bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/hourly_store_activity/.part-00000-34adfc4b-93e1-4b53-91b7-8002a0b01eee-c000.csv.crc",
+      "size_bytes": 40,
+      "sha256": "f49ea57329bab3c40308930528bd9e9ef18e669f2e5fcbadcb9e9e2cd3a366c4"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/hourly_store_activity/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/hourly_store_activity/part-00000-34adfc4b-93e1-4b53-91b7-8002a0b01eee-c000.csv",
+      "size_bytes": 3717,
+      "sha256": "1d53d75c5d361d95a8f88de3b8b8be1f5ebac7c33d0d6a6d660b20f1c54e9dda"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/store_overlap_summary/._SUCCESS.crc",
+      "size_bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/store_overlap_summary/.part-00000-7f2dd6ca-328b-49d9-8c7c-24b1e2886185-c000.csv.crc",
+      "size_bytes": 12,
+      "sha256": "c0676ccbd3e1bd62f16702905e0fdd78f139aa388d40306662a35bf750ad655c"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/store_overlap_summary/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/store_overlap_summary/part-00000-7f2dd6ca-328b-49d9-8c7c-24b1e2886185-c000.csv",
+      "size_bytes": 315,
+      "sha256": "eaf6aaccc01ebc48b1bf9d00641fce17d0997ab3492252f2eddea523f61f9f11"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/store_time_of_day_activity/._SUCCESS.crc",
+      "size_bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/store_time_of_day_activity/.part-00000-e3371bd9-1e59-4b0d-be76-372181a037ee-c000.csv.crc",
+      "size_bytes": 16,
+      "sha256": "de734effd0e3964ac96e7fb030adabb6de8480bfc497a34cc4196d98452351b4"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/store_time_of_day_activity/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/week2_retail_analytics_verification/store_time_of_day_activity/part-00000-e3371bd9-1e59-4b0d-be76-372181a037ee-c000.csv",
+      "size_bytes": 713,
+      "sha256": "c376ab1a8133c76b7065468b1c509a55bee17de274905c032db2258c2d7b92b9"
+    },
+    {
+      "path": "data/processed/week2_verification/store_catchment_memberships/._SUCCESS.crc",
+      "size_bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "data/processed/week2_verification/store_catchment_memberships/.part-00000-39b544ad-119e-4473-819c-c8304a9025af-c000.csv.crc",
+      "size_bytes": 5452,
+      "sha256": "f5bbc725be341b308b4ca5385a9b05631c2c575b63528e4662d0ef73adf2fdac"
+    },
+    {
+      "path": "data/processed/week2_verification/store_catchment_memberships/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/week2_verification/store_catchment_memberships/part-00000-39b544ad-119e-4473-819c-c8304a9025af-c000.csv",
+      "size_bytes": 696450,
+      "sha256": "927e8825e039a92f7aca6986bf3ac85a4d4186c0f0f77d08cb7b7e1841fcf47d"
+    },
+    {
+      "path": "data/processed/week2_verification/store_catchment_summary/._SUCCESS.crc",
+      "size_bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "data/processed/week2_verification/store_catchment_summary/.part-00000-784f0c67-8134-4ca5-88cb-1dd0488755e2-c000.csv.crc",
+      "size_bytes": 12,
+      "sha256": "e35faa42cf06f9a22dec2299ae751865ad172e8a70d74586329d07bef3cdbe78"
+    },
+    {
+      "path": "data/processed/week2_verification/store_catchment_summary/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/week2_verification/store_catchment_summary/part-00000-784f0c67-8134-4ca5-88cb-1dd0488755e2-c000.csv",
+      "size_bytes": 223,
+      "sha256": "28881c46319b7f7025016b98a727ea5c1e67999ff2f85665c324be9db93a110a"
+    },
+    {
+      "path": "data/processed/week2_verification/store_catchments/._SUCCESS.crc",
+      "size_bytes": 8,
+      "sha256": "1d44f510ec2ed7595badbec80583316defc14e8dd89130d719724149adfaa07d"
+    },
+    {
+      "path": "data/processed/week2_verification/store_catchments/.part-00000-add80fd6-392e-4363-9704-248ee09f2202-c000.csv.crc",
+      "size_bytes": 52,
+      "sha256": "c9d171df3890a870e9bf5d91bb9ba0de807c4eed595f9ae85e1f086088213d05"
+    },
+    {
+      "path": "data/processed/week2_verification/store_catchments/_SUCCESS",
+      "size_bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "data/processed/week2_verification/store_catchments/part-00000-add80fd6-392e-4363-9704-248ee09f2202-c000.csv",
+      "size_bytes": 5288,
+      "sha256": "267df93ddecd9ae123fd9db0d2f25ae3c2255a7505740c6412df8fc376afea20"
+    },
+    {
+      "path": "data/raw/synthetic_mobility_pings.csv",
+      "size_bytes": 1644477,
+      "sha256": "a5070e6a0d94ba6ddc23151564c42d1365d0453cde83c55513f4cda14a124aa8"
+    },
+    {
+      "path": "data/raw/synthetic_mobility_pings_100k.csv",
+      "size_bytes": 16445096,
+      "sha256": "0559637e8455ba2a06aeaa7710b2cc4184be832a19ea4f752a1064e6073a4374"
+    },
+    {
+      "path": "data/reference/synthetic_store_locations.csv",
+      "size_bytes": 417,
+      "sha256": "af5352e73117c6fb876d5a1ce4d48f5cb1f68348db141314339c1c6fa48dcaaf"
+    },
+    {
+      "path": "reports/MID_PROJECT_TECHNICAL_REVIEW.md",
+      "size_bytes": 36202,
+      "sha256": "91ee455a2996ac641ac6780ce9d5de4230127f67dcbaadf5299fc6d852fc36c1"
+    },
+    {
+      "path": "reports/WEEK1_COMPLETION_REPORT.md",
+      "size_bytes": 36029,
+      "sha256": "b5de5ac8c5d8ed82d38db1784849e6858e93752efdc061b36e02f7f9184cfdbc"
+    },
+    {
+      "path": "reports/WEEK1_DAY2_GENERATION_REPORT.md",
+      "size_bytes": 8045,
+      "sha256": "2335d00d7245010075e8ac2c6d58daa3182cdcd3a03ff90adff57ec9f75fa971"
+    },
+    {
+      "path": "reports/WEEK1_DAY3_DATA_QUALITY_VALIDATION_REPORT.md",
+      "size_bytes": 27105,
+      "sha256": "df1bc6694d354d0e79e5fc5c956569934558c91a1d07be42b062341cad80a097"
+    },
+    {
+      "path": "reports/WEEK1_DAY4_SPATIAL_ENGINEERING_REPORT.md",
+      "size_bytes": 16935,
+      "sha256": "798edd67ed5f4da89b5236636dfa2cbc463a58ed72995ca4a3ebe98c020ba8b8"
+    },
+    {
+      "path": "reports/WEEK2_COMPLETION_REPORT.md",
+      "size_bytes": 49637,
+      "sha256": "d354294cf2b784f6cdb5f8a17773bb3fd5440a6a89ffe32f9ad286800b67291e"
+    }
+  ]
+}
