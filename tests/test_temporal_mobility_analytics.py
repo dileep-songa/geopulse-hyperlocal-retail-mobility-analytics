@@ -150,7 +150,7 @@ class TestTemporalMobilityEngineTransitions(unittest.TestCase):
         p1 = self._make_ping("p1", "d1", 0, 785535.98, 1435955.05, ["STORE_A"])
         p2 = self._make_ping("p2", "d1", 5, 785900.00, 1436050.00, [])  # intermediate outside
         p3 = self._make_ping("p3", "d1", 10, 786402.14, 1436185.41, ["STORE_B"])
-        
+
         transitions = self.engine.extract_transitions_for_pair([p1, p2, p3], "STORE_A", "STORE_B")
         self.assertEqual(len(transitions), 1)
         tr = transitions[0]
@@ -168,7 +168,7 @@ class TestTemporalMobilityEngineTransitions(unittest.TestCase):
         p1 = self._make_ping("p1", "d1", 0, 785535.98, 1435955.05, ["STORE_A"])
         p2 = self._make_ping("p2", "d1", 10, 787267.13, 1436526.50, ["STORE_C"])
         p3 = self._make_ping("p3", "d1", 25, 786402.14, 1436185.41, ["STORE_B"])
-        
+
         transitions = self.engine.extract_transitions_for_pair([p1, p2, p3], "STORE_A", "STORE_B")
         self.assertEqual(len(transitions), 1)
         self.assertEqual(transitions[0].duration_minutes, 25.0)
@@ -178,7 +178,7 @@ class TestTemporalMobilityEngineTransitions(unittest.TestCase):
         dt1 = self.base_time + timedelta(seconds=10)
         p1 = MobilityPing("p1", "d1", dt0, dt0, 12.9, 77.6, 785535.98, 1435955.05, "w", "test", {"STORE_A"})
         p2 = MobilityPing("p2", "d1", dt1, dt1, 12.9, 77.6, 786402.14, 1436185.41, "w", "test", {"STORE_B"})
-        
+
         transitions = self.engine.extract_transitions_for_pair([p1, p2], "STORE_A", "STORE_B")
         self.assertEqual(len(transitions), 0)
 
@@ -186,11 +186,11 @@ class TestTemporalMobilityEngineTransitions(unittest.TestCase):
         dt0 = self.base_time
         dt1 = self.base_time + timedelta(seconds=2)
         dt2 = self.base_time + timedelta(minutes=15)
-        
+
         p1 = MobilityPing("p1", "d1", dt0, dt0, 12.9, 77.6, 785535.98, 1435955.05, "w", "test", {"STORE_A"})
         p2 = MobilityPing("p2", "d1", dt1, dt1, 12.9, 77.6, 795535.98, 1435955.05, "w", "test", set())
         p3 = MobilityPing("p3", "d1", dt2, dt2, 12.9, 77.6, 786402.14, 1436185.41, "w", "test", {"STORE_B"})
-        
+
         transitions = self.engine.extract_transitions_for_pair([p1, p2, p3], "STORE_A", "STORE_B")
         self.assertEqual(len(transitions), 0)
 
@@ -200,7 +200,7 @@ class TestTemporalMobilityEngineTransitions(unittest.TestCase):
         p1a = MobilityPing("p1a", "d1", dt0, dt0, 12.9, 77.6, 785535.98, 1435955.05, "w", "test", {"STORE_A"})
         p1b = MobilityPing("p1b", "d1", dt0, dt0, 12.9, 77.6, 785535.98, 1435955.05, "w", "test", {"STORE_A"})
         p2 = MobilityPing("p2", "d1", dt1, dt1, 12.9, 77.6, 786402.14, 1436185.41, "w", "test", {"STORE_B"})
-        
+
         transitions = self.engine.extract_transitions_for_pair([p1a, p1b, p2], "STORE_A", "STORE_B")
         self.assertEqual(len(transitions), 1)
 
@@ -210,14 +210,14 @@ class TestTemporalMobilityEngineTransitions(unittest.TestCase):
         p1a = MobilityPing("p1a", "d1", dt0, dt0, 12.9, 77.6, 785535.98, 1435955.05, "w", "test", {"STORE_A"})
         p1b = MobilityPing("p1b", "d1", dt0, dt0, 12.9, 77.6, 786000.00, 1436000.00, "w", "test", {"STORE_A"})
         p2 = MobilityPing("p2", "d1", dt1, dt1, 12.9, 77.6, 786402.14, 1436185.41, "w", "test", {"STORE_B"})
-        
+
         transitions = self.engine.extract_transitions_for_pair([p1a, p1b, p2], "STORE_A", "STORE_B")
         self.assertEqual(len(transitions), 0)
 
     def test_60_minute_window_expiration(self):
         p1 = self._make_ping("p1", "d1", 0, 785535.98, 1435955.05, ["STORE_A"])
         p2 = self._make_ping("p2", "d1", 65, 786402.14, 1436185.41, ["STORE_B"])
-        
+
         transitions = self.engine.extract_transitions_for_pair([p1, p2], "STORE_A", "STORE_B")
         self.assertEqual(len(transitions), 0)
 
@@ -281,7 +281,7 @@ class TestIntegrationWith10KDatasetAndSedonaParity(unittest.TestCase):
         pings_path = "data/raw/synthetic_mobility_pings.csv"
         catchments_path = "data/processed/week2_verification/store_catchments/part-00000-add80fd6-392e-4363-9704-248ee09f2202-c000.csv"
         memberships_path = "data/processed/week2_verification/store_catchment_memberships/part-00000-39b544ad-119e-4473-819c-c8304a9025af-c000.csv"
-        
+
         with open(stores_path, "r", encoding="utf-8") as f:
             store_rows = list(csv.DictReader(f))
         with open(pings_path, "r", encoding="utf-8") as f:
@@ -290,19 +290,19 @@ class TestIntegrationWith10KDatasetAndSedonaParity(unittest.TestCase):
             catchment_wkt_map = {r["store_id"]: r["geometry_wkt"] for r in csv.DictReader(f)}
         with open(memberships_path, "r", encoding="utf-8") as f:
             sedona_memberships = list(csv.DictReader(f))
-            
+
         engine = TemporalMobilityEngine.from_store_records(store_rows, catchment_wkt_map=catchment_wkt_map)
         pings = engine.load_pings(ping_rows)
-        
+
         # Verify 100% exact membership parity with Week 2 Sedona baseline
         sedona_pairs = {(r["ping_id"], r["store_id"]) for r in sedona_memberships}
         engine_pairs = {(p.ping_id, s) for p in pings for s in p.intersecting_stores}
-        
+
         self.assertEqual(len(engine_pairs), 4051)
         self.assertEqual(len(sedona_pairs), 4051)
         self.assertEqual(engine_pairs, sedona_pairs)
         self.assertEqual(len(sedona_pairs ^ engine_pairs), 0)
-        
+
         # Verify per-store counts match Sedona baseline
         store_counts = {}
         for p in pings:
@@ -316,13 +316,13 @@ class TestIntegrationWith10KDatasetAndSedonaParity(unittest.TestCase):
         # Test fct_store_pairwise_overlap exact values
         overlap_rows = engine.compute_fct_pairwise_overlap(pings)
         self.assertEqual(len(overlap_rows), 6)
-        
+
         ab = next(r for r in overlap_rows if r["store_id_a"] == "STORE_A" and r["store_id_b"] == "STORE_B")
         # Exact 32-gon intersection area
         self.assertEqual(ab["lens_intersection_area_m2"], Decimal("29518.22"))
         self.assertEqual(ab["geometric_overlap_ratio"], Decimal("0.0193"))
         self.assertEqual(ab["total_shared_lens_pings"], 60)
-        
+
         # Disjoint pairs have exact 0.0000 GOR
         ac = next(r for r in overlap_rows if r["store_id_a"] == "STORE_A" and r["store_id_b"] == "STORE_C")
         self.assertEqual(ac["lens_intersection_area_m2"], Decimal("0.00"))
@@ -333,17 +333,17 @@ class TestIntegrationWith10KDatasetAndSedonaParity(unittest.TestCase):
         stores_path = "data/reference/synthetic_store_locations.csv"
         pings_path = "data/raw/synthetic_mobility_pings.csv"
         catchments_path = "data/processed/week2_verification/store_catchments/part-00000-add80fd6-392e-4363-9704-248ee09f2202-c000.csv"
-        
+
         with open(stores_path, "r", encoding="utf-8") as f:
             store_rows = list(csv.DictReader(f))
         with open(pings_path, "r", encoding="utf-8") as f:
             ping_rows = list(csv.DictReader(f))
         with open(catchments_path, "r", encoding="utf-8") as f:
             catchment_wkt_map = {r["store_id"]: r["geometry_wkt"] for r in csv.DictReader(f)}
-            
+
         engine = TemporalMobilityEngine.from_store_records(store_rows, catchment_wkt_map=catchment_wkt_map)
         pings = engine.load_pings(ping_rows)
-        
+
         expected_pair_counts = {
             ("STORE_A", "STORE_B"): 23,
             ("STORE_A", "STORE_C"): 8,
@@ -358,13 +358,13 @@ class TestIntegrationWith10KDatasetAndSedonaParity(unittest.TestCase):
             ("STORE_D", "STORE_B"): 18,
             ("STORE_D", "STORE_C"): 15,
         }
-        
+
         total_transitions = 0
         for (orig, dest), expected_count in expected_pair_counts.items():
             trans = engine.extract_transitions_for_pair(pings, orig, dest)
             self.assertEqual(len(trans), expected_count, f"Mismatch for {orig}->{dest}")
             total_transitions += len(trans)
-            
+
         self.assertEqual(total_transitions, 194)
 
     def test_engine_initialization_and_validation(self):
@@ -386,6 +386,83 @@ class TestIntegrationWith10KDatasetAndSedonaParity(unittest.TestCase):
         # Same origin/destination
         with self.assertRaises(ValueError):
             engine.extract_transitions_for_pair([], "STORE_A", "STORE_A")
+
+    def test_cannibalization_analysis_10k_dataset(self):
+        """Test cannibalization analytics calculations on canonical 10K dataset."""
+        stores_path = "data/reference/synthetic_store_locations.csv"
+        pings_path = "data/raw/synthetic_mobility_pings.csv"
+        catchments_path = "data/processed/week2_verification/store_catchments/part-00000-add80fd6-392e-4363-9704-248ee09f2202-c000.csv"
+
+        with open(stores_path, "r", encoding="utf-8") as f:
+            store_rows = list(csv.DictReader(f))
+        with open(pings_path, "r", encoding="utf-8") as f:
+            ping_rows = list(csv.DictReader(f))
+        with open(catchments_path, "r", encoding="utf-8") as f:
+            catchment_wkt_map = {r["store_id"]: r["geometry_wkt"] for r in csv.DictReader(f)}
+
+        engine = TemporalMobilityEngine.from_store_records(store_rows, catchment_wkt_map=catchment_wkt_map)
+        pings = engine.load_pings(ping_rows)
+
+        store_rows_res = engine.compute_fct_store_cannibalization_analysis(pings)
+        self.assertEqual(len(store_rows_res), 4)
+
+        store_dict = {r["store_id"]: r for r in store_rows_res}
+
+        # Verify network-wide metrics present on each row
+        for r in store_rows_res:
+            self.assertEqual(r["distinct_devices_observed_in_any_store"], 350)
+            self.assertEqual(r["distinct_devices_visiting_2_or_more_stores"], 134)
+            self.assertEqual(float(r["network_multi_store_device_percentage"]), 38.29)
+            self.assertEqual(r["observation_timezone"], "Asia/Kolkata")
+            self.assertIn("Synthetic trajectory overlap", r["analytical_caveat"])
+            # Invariant: exclusive + multi == distinct
+            self.assertEqual(
+                r["exclusive_devices_store"] + r["multi_store_devices_store"],
+                r["distinct_devices_store"]
+            )
+            # Bounds
+            self.assertTrue(0.0 <= float(r["store_multi_visit_percentage"]) <= 100.0)
+
+        # Per-store exact metrics
+        a = store_dict["STORE_A"]
+        self.assertEqual(a["distinct_devices_store"], 146)
+        self.assertEqual(a["exclusive_devices_store"], 81)
+        self.assertEqual(a["multi_store_devices_store"], 65)
+        self.assertEqual(float(a["store_multi_visit_percentage"]), 44.52)
+
+        b = store_dict["STORE_B"]
+        self.assertEqual(b["distinct_devices_store"], 146)
+        self.assertEqual(b["exclusive_devices_store"], 37)
+        self.assertEqual(b["multi_store_devices_store"], 109)
+        self.assertEqual(float(b["store_multi_visit_percentage"]), 74.66)
+
+        c = store_dict["STORE_C"]
+        self.assertEqual(c["distinct_devices_store"], 127)
+        self.assertEqual(c["exclusive_devices_store"], 57)
+        self.assertEqual(c["multi_store_devices_store"], 70)
+        self.assertEqual(float(c["store_multi_visit_percentage"]), 55.12)
+
+        d = store_dict["STORE_D"]
+        self.assertEqual(d["distinct_devices_store"], 105)
+        self.assertEqual(d["exclusive_devices_store"], 41)
+        self.assertEqual(d["multi_store_devices_store"], 64)
+        self.assertEqual(float(d["store_multi_visit_percentage"]), 60.95)
+
+        # Test network summary
+        net_rows = engine.compute_fct_network_cannibalization_summary(pings)
+        self.assertEqual(len(net_rows), 1)
+        net = net_rows[0]
+        self.assertEqual(net["total_monitored_stores"], 4)
+        self.assertEqual(net["total_membership_pings"], 4051)
+        self.assertEqual(net["distinct_devices_observed_in_any_store"], 350)
+        self.assertEqual(net["distinct_devices_visiting_single_store"], 216)
+        self.assertEqual(net["distinct_devices_visiting_2_or_more_stores"], 134)
+        self.assertEqual(float(net["multi_store_device_percentage"]), 38.29)
+        self.assertEqual(float(net["single_store_device_percentage"]), 61.71)
+        self.assertEqual(
+            net["distinct_devices_visiting_single_store"] + net["distinct_devices_visiting_2_or_more_stores"],
+            net["distinct_devices_observed_in_any_store"]
+        )
 
 
 if __name__ == "__main__":

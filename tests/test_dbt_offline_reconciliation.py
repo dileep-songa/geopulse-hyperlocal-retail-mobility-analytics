@@ -40,8 +40,11 @@ def snowflake_to_duckdb_sql(sql: str) -> str:
 
     sql = sql.replace("{{ ref('stg_mobility_pings') }}", "stg_mobility_pings")
     sql = sql.replace("{{ ref('stg_store_catchment_memberships') }}", "stg_store_catchment_memberships")
+    sql = sql.replace("{{ ref('int_store_memberships_overlap_tagged') }}", "int_store_memberships_overlap_tagged")
     sql = sql.replace("{{ ref('int_store_spatial_states') }}", "int_store_spatial_states")
     sql = sql.replace("{{ ref('int_store_pairwise_device_transitions') }}", "int_store_pairwise_device_transitions")
+    sql = sql.replace("{{ ref('fct_store_cannibalization_analysis') }}", "fct_store_cannibalization_analysis")
+    sql = sql.replace("{{ ref('fct_network_cannibalization_summary') }}", "fct_network_cannibalization_summary")
 
     sql = sql.replace("DATEDIFF('second',", "date_diff('second',")
     sql = re.sub(r"TO_VARCHAR\(([^,]+),\s*'YYYYMMDDHH24MISS'\)", r"strftime(\1, '%Y%m%d%H%M%S')", sql)
@@ -51,6 +54,7 @@ def snowflake_to_duckdb_sql(sql: str) -> str:
     sql = re.sub(r"::NUMBER", "", sql)
     sql = re.sub(r"::INT", "", sql)
     sql = re.sub(r"::FLOAT", "", sql)
+    sql = re.sub(r"::VARCHAR\(\d+\)", "", sql)
     sql = re.sub(r"::VARCHAR", "", sql)
 
     return sql
@@ -82,6 +86,8 @@ class TestDbtOfflineReconciliation(unittest.TestCase):
         cls.py_hourly = cls.py_engine.compute_fct_pairwise_hourly_overlap(cls.py_pings)
         cls.py_trans = cls.py_engine.compute_fct_cross_catchment_transitions(cls.py_pings)
         cls.py_opp = cls.py_engine.compute_fct_temporal_opportunity(cls.py_pings)
+        cls.py_cannibalization = cls.py_engine.compute_fct_store_cannibalization_analysis(cls.py_pings)
+        cls.py_network_cannibalization = cls.py_engine.compute_fct_network_cannibalization_summary(cls.py_pings)
 
         # Load complete raw mobility observations (10,000 pings)
         cls.con.execute(f"""
@@ -127,9 +133,17 @@ class TestDbtOfflineReconciliation(unittest.TestCase):
                 store_name,
                 CAST(distance_meters AS DOUBLE) AS distance_meters,
                 movement_mode,
-                data_provenance
+                data_provenance,
+                CURRENT_TIMESTAMP AS _ingested_at,
+                'part-00000.csv' AS _staged_file_name,
+                1 AS _staged_file_row_number
             FROM read_csv_auto('{memberships_path}', all_varchar=true);
         """)
+
+        # Load intermediate overlap tagged view (4,051 records)
+        with open("dbt/geopulse_analytics/models/intermediate/int_store_memberships_overlap_tagged.sql", "r") as f:
+            tagged_sql = snowflake_to_duckdb_sql(f.read())
+            cls.con.execute(f"CREATE OR REPLACE VIEW int_store_memberships_overlap_tagged AS {tagged_sql}")
 
     def test_stg_mobility_pings_preservation(self):
         """Verify stg_mobility_pings preserves all 10,000 source observations."""
@@ -466,6 +480,98 @@ class TestDbtOfflineReconciliation(unittest.TestCase):
             sql = f.read().replace("{{ ref('fct_store_temporal_opportunity') }}", "mock_invalid_temporal")
             violations = self.con.execute(sql).fetchall()
             self.assertGreater(len(violations), 0, "Singular temporal test must catch peak > operating volume")
+
+    def test_reconciliation_model_fct_store_cannibalization_analysis(self):
+        """Verify fct_store_cannibalization_analysis parity against accepted Python engine."""
+        with open("dbt/geopulse_analytics/models/marts/fct_store_cannibalization_analysis.sql", "r") as f:
+            sql_clean = snowflake_to_duckdb_sql(f.read())
+            self.con.execute(f"CREATE OR REPLACE TABLE fct_store_cannibalization_analysis AS {sql_clean}")
+
+        rows = self.con.execute("SELECT * FROM fct_store_cannibalization_analysis ORDER BY store_id;").fetchall()
+        self.assertEqual(len(rows), 4)
+
+        py_map = {r["store_id"]: r for r in self.py_cannibalization}
+        cols = [desc[0] for desc in self.con.description]
+
+        for r in rows:
+            row_dict = dict(zip(cols, r))
+            s_id = row_dict["store_id"]
+            py_row = py_map[s_id]
+
+            self.assertEqual(row_dict["distinct_devices_store"], py_row["distinct_devices_store"])
+            self.assertEqual(row_dict["exclusive_devices_store"], py_row["exclusive_devices_store"])
+            self.assertEqual(row_dict["multi_store_devices_store"], py_row["multi_store_devices_store"])
+            self.assertAlmostEqual(float(row_dict["store_multi_visit_percentage"]), float(py_row["store_multi_visit_percentage"]), places=2)
+            self.assertEqual(row_dict["distinct_devices_observed_in_any_store"], 350)
+            self.assertEqual(row_dict["distinct_devices_visiting_2_or_more_stores"], 134)
+            self.assertAlmostEqual(float(row_dict["network_multi_store_device_percentage"]), 38.29, places=2)
+            self.assertEqual(row_dict["observation_timezone"], "Asia/Kolkata")
+            self.assertIn("Synthetic trajectory overlap", row_dict["analytical_caveat"])
+
+        # Execute singular invariant assertion on the generated table
+        with open("dbt/geopulse_analytics/tests/assert_fct_store_cannibalization_invariants.sql", "r") as f:
+            singular_sql = snowflake_to_duckdb_sql(f.read())
+            violations = self.con.execute(singular_sql).fetchall()
+            self.assertEqual(len(violations), 0, f"Singular store cannibalization invariants violated: {violations}")
+
+    def test_reconciliation_model_fct_network_cannibalization_summary(self):
+        """Verify fct_network_cannibalization_summary parity against accepted Python engine."""
+        with open("dbt/geopulse_analytics/models/marts/fct_network_cannibalization_summary.sql", "r") as f:
+            sql_clean = snowflake_to_duckdb_sql(f.read())
+            self.con.execute(f"CREATE OR REPLACE TABLE fct_network_cannibalization_summary AS {sql_clean}")
+
+        rows = self.con.execute("SELECT * FROM fct_network_cannibalization_summary;").fetchall()
+        self.assertEqual(len(rows), 1)
+
+        cols = [desc[0] for desc in self.con.description]
+        row_dict = dict(zip(cols, rows[0]))
+        py_row = self.py_network_cannibalization[0]
+
+        self.assertEqual(row_dict["total_monitored_stores"], 4)
+        self.assertEqual(row_dict["total_membership_pings"], 4051)
+        self.assertEqual(row_dict["distinct_devices_observed_in_any_store"], 350)
+        self.assertEqual(row_dict["distinct_devices_visiting_single_store"], 216)
+        self.assertEqual(row_dict["distinct_devices_visiting_2_or_more_stores"], 134)
+        self.assertAlmostEqual(float(row_dict["multi_store_device_percentage"]), 38.29, places=2)
+        self.assertAlmostEqual(float(row_dict["single_store_device_percentage"]), 61.71, places=2)
+        self.assertEqual(
+            row_dict["distinct_devices_visiting_single_store"] + row_dict["distinct_devices_visiting_2_or_more_stores"],
+            row_dict["distinct_devices_observed_in_any_store"]
+        )
+
+        # Execute singular invariant assertion on the generated table
+        with open("dbt/geopulse_analytics/tests/assert_fct_network_cannibalization_invariants.sql", "r") as f:
+            singular_sql = snowflake_to_duckdb_sql(f.read())
+            violations = self.con.execute(singular_sql).fetchall()
+            self.assertEqual(len(violations), 0, f"Singular network cannibalization invariants violated: {violations}")
+
+    def test_singular_cannibalization_assertions_fail_on_invalid_data(self):
+        """Verify singular cannibalization tests catch invalid data (violations > 0)."""
+        # Store invariant failure: exclusive + multi != total
+        self.con.execute("""
+            CREATE TEMP TABLE mock_invalid_store_cannibalization AS
+            SELECT 'STORE_A' AS store_id, 'Store A' AS store_name, 100 AS total_pings,
+                   100 AS distinct_devices_store, 50 AS exclusive_devices_store, 40 AS multi_store_devices_store,
+                   40.0 AS store_multi_visit_percentage, 350 AS distinct_devices_observed_in_any_store,
+                   134 AS distinct_devices_visiting_2_or_more_stores, 38.29 AS network_multi_store_device_percentage;
+        """)
+        with open("dbt/geopulse_analytics/tests/assert_fct_store_cannibalization_invariants.sql", "r") as f:
+            sql = f.read().replace("{{ ref('fct_store_cannibalization_analysis') }}", "mock_invalid_store_cannibalization")
+            violations = self.con.execute(sql).fetchall()
+            self.assertGreater(len(violations), 0, "Singular store test must catch 50 + 40 != 100 partition mismatch")
+
+        # Network invariant failure: single + multi != total
+        self.con.execute("""
+            CREATE TEMP TABLE mock_invalid_network_cannibalization AS
+            SELECT 'GEOPULSE_STUDY_AREA' AS study_area_id, 4 AS total_monitored_stores,
+                   350 AS distinct_devices_observed_in_any_store, 200 AS distinct_devices_visiting_single_store,
+                   134 AS distinct_devices_visiting_2_or_more_stores, 38.29 AS multi_store_device_percentage,
+                   61.71 AS single_store_device_percentage;
+        """)
+        with open("dbt/geopulse_analytics/tests/assert_fct_network_cannibalization_invariants.sql", "r") as f:
+            sql = f.read().replace("{{ ref('fct_network_cannibalization_summary') }}", "mock_invalid_network_cannibalization")
+            violations = self.con.execute(sql).fetchall()
+            self.assertGreater(len(violations), 0, "Singular network test must catch 200 + 134 != 350 partition mismatch")
 
 
 if __name__ == "__main__":

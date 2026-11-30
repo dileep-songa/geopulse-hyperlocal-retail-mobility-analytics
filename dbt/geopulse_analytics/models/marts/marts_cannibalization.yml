@@ -1,0 +1,124 @@
+version: 2
+
+models:
+  - name: fct_store_cannibalization_analysis
+    description: "Per-store catchment exclusivity, multi-store device mobility, and network-wide cannibalization analysis across the 4 candidate store locations."
+    columns:
+      - name: store_id
+        description: "Unique identifier of the store location (STORE_A, STORE_B, STORE_C, STORE_D)."
+        tests:
+          - not_null
+          - unique
+      - name: store_name
+        description: "Descriptive name of the store."
+        tests:
+          - not_null
+      - name: total_pings
+        description: "Total observation pings within the store catchment."
+        tests:
+          - not_null
+      - name: distinct_devices_store
+        description: "Total unique devices observed within this store catchment across the observation window."
+        tests:
+          - not_null
+      - name: exclusive_devices_store
+        description: "Unique devices observed strictly in this store catchment and no other candidate store."
+        tests:
+          - not_null
+      - name: multi_store_devices_store
+        description: "Unique devices observed in this store that also visited at least one other candidate store."
+        tests:
+          - not_null
+      - name: store_multi_visit_percentage
+        description: "Percentage of this store's distinct devices that visited multiple candidate stores."
+        tests:
+          - not_null
+      - name: distinct_devices_observed_in_any_store
+        description: "Network-wide count of distinct devices observed in any candidate store catchment (350)."
+        tests:
+          - not_null
+      - name: distinct_devices_visiting_2_or_more_stores
+        description: "Network-wide count of distinct devices visiting 2 or more distinct candidate store catchments (134)."
+        tests:
+          - not_null
+      - name: network_multi_store_device_percentage
+        description: "Network-wide percentage of devices visiting multiple stores (38.29%)."
+        tests:
+          - not_null
+      - name: observation_window_start_ist
+        description: "Start of observation window in Indian Standard Time."
+        tests:
+          - not_null
+      - name: observation_window_end_ist
+        description: "End of observation window in Indian Standard Time."
+        tests:
+          - not_null
+      - name: observation_timezone
+        description: "Timezone identifier ('Asia/Kolkata')."
+        tests:
+          - not_null
+      - name: data_provenance
+        description: "Synthetic dataset identifier ('geopulse_synthetic_v1')."
+        tests:
+          - not_null
+      - name: analytical_caveat
+        description: "Methodological caveat distinguishing trajectory overlap from economic customer loss."
+        tests:
+          - not_null
+
+  - name: fct_network_cannibalization_summary
+    description: "Network-level KPI summary for multi-store device mobility and catchment overlap across the GeoPulse study area."
+    columns:
+      - name: study_area_id
+        description: "Unique identifier for the study area ('GEOPULSE_STUDY_AREA')."
+        tests:
+          - not_null
+          - unique
+      - name: total_monitored_stores
+        description: "Total candidate stores monitored in the network (4)."
+        tests:
+          - not_null
+      - name: total_membership_pings
+        description: "Total observation pings intersecting any store catchment (4,051)."
+        tests:
+          - not_null
+      - name: distinct_devices_observed_in_any_store
+        description: "Total distinct pseudonymous devices observed in any candidate store (350)."
+        tests:
+          - not_null
+      - name: distinct_devices_visiting_single_store
+        description: "Total distinct devices visiting strictly one candidate store (216)."
+        tests:
+          - not_null
+      - name: distinct_devices_visiting_2_or_more_stores
+        description: "Total distinct devices visiting 2 or more candidate stores (134)."
+        tests:
+          - not_null
+      - name: multi_store_device_percentage
+        description: "Percentage of observed devices visiting 2 or more stores (38.29%)."
+        tests:
+          - not_null
+      - name: single_store_device_percentage
+        description: "Percentage of observed devices visiting strictly 1 store (61.71%)."
+        tests:
+          - not_null
+      - name: observation_window_start_ist
+        description: "Start of observation window in Indian Standard Time."
+        tests:
+          - not_null
+      - name: observation_window_end_ist
+        description: "End of observation window in Indian Standard Time."
+        tests:
+          - not_null
+      - name: observation_timezone
+        description: "Timezone identifier ('Asia/Kolkata')."
+        tests:
+          - not_null
+      - name: data_provenance
+        description: "Synthetic dataset identifier ('geopulse_synthetic_v1')."
+        tests:
+          - not_null
+      - name: analytical_caveat
+        description: "Methodological caveat distinguishing trajectory overlap from economic customer loss."
+        tests:
+          - not_null

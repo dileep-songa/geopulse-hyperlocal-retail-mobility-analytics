@@ -80,7 +80,7 @@ def round_decimal(value: Optional[float | Decimal], decimals: int) -> Optional[D
         val_dec = value
     else:
         val_dec = Decimal(str(value))
-    
+
     fmt = "0." + "0" * decimals if decimals > 0 else "0"
     return val_dec.quantize(Decimal(fmt), rounding=ROUND_HALF_UP)
 
@@ -91,26 +91,26 @@ def round_decimal(value: Optional[float | Decimal], decimals: int) -> Optional[D
 
 def wgs84_to_utm43n(longitude: float, latitude: float) -> Tuple[float, float]:
     """Project geodetic coordinates (WGS 84 / EPSG:4326) to UTM Zone 43N (EPSG:32643) in metres.
-    
+
     Implements standard USGS Bulletin 1532 / Redfearn transverse Mercator projection series.
     """
     if not (-180.0 <= longitude <= 180.0 and -90.0 <= latitude <= 90.0):
         raise ValueError(f"Coordinates ({longitude}, {latitude}) out of bounds.")
-    
+
     lat_rad = math.radians(latitude)
     lon_rad = math.radians(longitude)
     lon0_rad = math.radians(UTM_ZONE_43_CENTRAL_MERIDIAN)
-    
+
     sin_lat = math.sin(lat_rad)
     cos_lat = math.cos(lat_rad)
     tan_lat = math.tan(lat_rad)
-    
+
     # Radius of curvature in the prime vertical
     N = WGS84_A / math.sqrt(1.0 - WGS84_E2 * sin_lat * sin_lat)
     T = tan_lat * tan_lat
     C = WGS84_E_PRIME_SQ * cos_lat * cos_lat
     A = (lon_rad - lon0_rad) * cos_lat
-    
+
     # Meridian distance M
     M = WGS84_A * (
         (1.0 - WGS84_E2 / 4.0 - 3.0 * WGS84_E2 * WGS84_E2 / 64.0 - 5.0 * (WGS84_E2 ** 3) / 256.0) * lat_rad
@@ -118,14 +118,14 @@ def wgs84_to_utm43n(longitude: float, latitude: float) -> Tuple[float, float]:
         + (15.0 * WGS84_E2 * WGS84_E2 / 256.0 + 45.0 * (WGS84_E2 ** 3) / 1024.0) * math.sin(4.0 * lat_rad)
         - (35.0 * (WGS84_E2 ** 3) / 3072.0) * math.sin(6.0 * lat_rad)
     )
-    
+
     # Easting
     easting = UTM_FALSE_EASTING + UTM_K0 * N * (
         A
         + (1.0 - T + C) * (A ** 3) / 6.0
         + (5.0 - 18.0 * T + T * T + 72.0 * C - 58.0 * WGS84_E_PRIME_SQ) * (A ** 5) / 120.0
     )
-    
+
     # Northing
     northing = UTM_FALSE_NORTHING + UTM_K0 * (
         M
@@ -135,7 +135,7 @@ def wgs84_to_utm43n(longitude: float, latitude: float) -> Tuple[float, float]:
             + (61.0 - 58.0 * T + T * T + 600.0 * C - 330.0 * WGS84_E_PRIME_SQ) * (A ** 6) / 720.0
         )
     )
-    
+
     return easting, northing
 
 
@@ -149,7 +149,7 @@ def generate_regular_32gon_vertices(
     radius: float = DEFAULT_CATCHMENT_RADIUS_M,
 ) -> List[Tuple[float, float]]:
     """Generate exact 32-gon polygon vertices matching JTS / Apache Sedona ST_Buffer(point, radius, 8).
-    
+
     Starts at (center_x + radius, center_y), proceeds clockwise around the circle,
     and closes with the first vertex (33 coordinates total).
     """
@@ -185,28 +185,28 @@ def point_in_polygon_intersects(
     boundary_tol: float = 1e-9,
 ) -> bool:
     """Evaluate point-in-polygon predicate matching Sedona / OGC ST_Intersects semantics.
-    
+
     Returns True if the point is strictly inside the polygon OR on its boundary.
     """
     n = len(poly)
     if n < 3:
         return False
-    
+
     inside = False
     for i in range(n - 1):
         x1, y1 = poly[i]
         x2, y2 = poly[i + 1]
-        
+
         # Boundary check
         if is_point_on_segment(px, py, x1, y1, x2, y2, tol=boundary_tol):
             return True
-        
+
         # Ray casting
         if ((y1 > py) != (y2 > py)):
             x_inters = (py - y1) * (x2 - x1) / (y2 - y1) + x1
             if px < x_inters:
                 inside = not inside
-                
+
     return inside
 
 
@@ -283,7 +283,7 @@ def compute_convex_polygon_intersection(
     """Compute exact intersection polygon of two convex polygons using Sutherland-Hodgman clipping."""
     p1_ccw = ensure_ccw(poly1)[:-1]
     p2_ccw = ensure_ccw(poly2)[:-1]
-    
+
     output = list(p1_ccw)
     n2 = len(p2_ccw)
     for i in range(n2):
@@ -379,7 +379,7 @@ def classify_pairwise_state(
     store_id_b: str,
 ) -> str:
     """Classify a ping into one of four mutually exclusive states relative to ordered pair (A, B).
-    
+
     Returns:
         'ORIGIN_ONLY'  if in A and not in B
         'DEST_ONLY'    if in B and not in A
@@ -389,7 +389,7 @@ def classify_pairwise_state(
     """
     in_a = store_id_a in ping_store_set
     in_b = store_id_b in ping_store_set
-    
+
     if in_a and not in_b:
         return "ORIGIN_ONLY"
     elif in_b and not in_a:
@@ -418,14 +418,14 @@ class TemporalMobilityEngine:
         self.catchment_radius_m = catchment_radius_m
         self.max_transit_speed_mps = max_transit_speed_mps
         self.local_tz = ZoneInfo(local_timezone)
-        
+
         # Precompute store pairs
         self.sorted_store_ids = sorted(self.stores.keys())
         self.unordered_pairs: List[Tuple[str, str]] = []
         for i in range(len(self.sorted_store_ids)):
             for j in range(i + 1, len(self.sorted_store_ids)):
                 self.unordered_pairs.append((self.sorted_store_ids[i], self.sorted_store_ids[j]))
-        
+
         self.directed_pairs: List[Tuple[str, str]] = []
         for a in self.sorted_store_ids:
             for b in self.sorted_store_ids:
@@ -446,7 +446,7 @@ class TemporalMobilityEngine:
             lon = float(r["longitude"])
             lat = float(r["latitude"])
             e, n = wgs84_to_utm43n(lon, lat)
-            
+
             # If explicit WKT polygon is supplied (e.g. from Week 2 store_catchments.csv), use it
             poly_vertices: List[Tuple[float, float]] = []
             if catchment_wkt_map and s_id in catchment_wkt_map:
@@ -455,7 +455,7 @@ class TemporalMobilityEngine:
                 poly_vertices = [tuple(map(float, pt.split())) for pt in coords_str]
             else:
                 poly_vertices = generate_regular_32gon_vertices(e, n, catchment_radius_m)
-            
+
             stores.append(
                 StoreLocation(
                     store_id=s_id,
@@ -478,17 +478,17 @@ class TemporalMobilityEngine:
             if dt_utc is None:
                 continue
             dt_local = dt_utc.astimezone(self.local_tz)
-            
+
             lon = float(r["longitude"])
             lat = float(r["latitude"])
             e, n = wgs84_to_utm43n(lon, lat)
-            
+
             # Exact 32-gon polygon containment join (matching Sedona ST_Intersects)
             intersecting: Set[str] = set()
             for s_id, s in self.stores.items():
                 if point_in_polygon_intersects(e, n, s.catchment_polygon):
                     intersecting.add(s_id)
-            
+
             pings.append(
                 MobilityPing(
                     ping_id=str(r["ping_id"]),
@@ -519,34 +519,34 @@ class TemporalMobilityEngine:
             raise ValueError(f"Origin store '{origin_store_id}' not found in registered stores.")
         if destination_store_id not in self.stores:
             raise ValueError(f"Destination store '{destination_store_id}' not found in registered stores.")
-        
+
         # Group pings by device
         devices_pings: Dict[str, List[MobilityPing]] = {}
         for p in pings:
             devices_pings.setdefault(p.device_id, []).append(p)
-        
+
         transitions: List[TransitionEvent] = []
         event_counter = 0
 
         for dev_id, dev_list in devices_pings.items():
             # Deterministic sorting: timestamp ASC, ping_id ASC
             sorted_pings = sorted(dev_list, key=lambda p: (p.event_timestamp, p.ping_id))
-            
+
             # Step 1: Filter duplicate timestamps & flag step teleportation
             cleaned_pings: List[Tuple[MobilityPing, bool]] = []  # (ping, is_anomaly)
             i = 0
             n = len(sorted_pings)
-            
+
             while i < n:
                 curr_p = sorted_pings[i]
                 j = i + 1
-                
+
                 # Check for simultaneous pings (Δt = 0)
                 simultaneous = [curr_p]
                 while j < n and sorted_pings[j].event_timestamp == curr_p.event_timestamp:
                     simultaneous.append(sorted_pings[j])
                     j += 1
-                
+
                 if len(simultaneous) > 1:
                     # Check coordinates among simultaneous pings
                     first_coord = (simultaneous[0].easting, simultaneous[0].northing)
@@ -564,7 +564,7 @@ class TemporalMobilityEngine:
                             cleaned_pings.append((p, True))
                 else:
                     cleaned_pings.append((curr_p, False))
-                
+
                 i = j
 
             # Step 2: Observation-level velocity filter (v_step > 15 m/s is anomaly)
@@ -574,7 +574,7 @@ class TemporalMobilityEngine:
                 if is_anom:
                     flagged_pings.append((p, True))
                     continue
-                
+
                 if k > 0 and not cleaned_pings[k - 1][1]:
                     prev_p = cleaned_pings[k - 1][0]
                     dt_s = (p.event_timestamp - prev_p.event_timestamp).total_seconds()
@@ -589,22 +589,22 @@ class TemporalMobilityEngine:
             # Step 3: Transition state machine with anomaly hard breaks
             idx = 0
             total_clean = len(flagged_pings)
-            
+
             while idx < total_clean:
                 p, is_anom = flagged_pings[idx]
                 if is_anom:
                     idx += 1
                     continue
-                
+
                 state = classify_pairwise_state(p.intersecting_stores, origin_store_id, destination_store_id)
                 if state != "ORIGIN_ONLY":
                     idx += 1
                     continue
-                
+
                 # Active origin episode found: find last consecutive ORIGIN_ONLY ping
                 origin_exit_ping = p
                 next_idx = idx + 1
-                
+
                 while next_idx < total_clean:
                     np, n_anom = flagged_pings[next_idx]
                     if n_anom:
@@ -616,30 +616,30 @@ class TemporalMobilityEngine:
                         next_idx += 1
                     else:
                         break
-                
+
                 if next_idx < total_clean and flagged_pings[next_idx][1]:
                     # Hard break: anomaly immediately aborted the episode
                     idx = next_idx + 1
                     continue
-                
+
                 # Origin episode closed at origin_exit_ping
                 # Scan forward for earliest destination arrival within 60 minutes
                 cand_idx = next_idx
                 found_transition = False
-                
+
                 while cand_idx < total_clean:
                     cp, c_anom = flagged_pings[cand_idx]
                     if c_anom:
                         # Hard break: anomaly encountered during transit resets trajectory
                         break
-                    
+
                     elapsed_min = (cp.event_timestamp - origin_exit_ping.event_timestamp).total_seconds() / 60.0
                     if elapsed_min > 60.0:
                         # Window expired
                         break
-                    
+
                     c_state = classify_pairwise_state(cp.intersecting_stores, origin_store_id, destination_store_id)
-                    
+
                     if c_state == "ORIGIN_ONLY":
                         # Re-entered origin: abort search, start new origin episode here
                         idx = cand_idx
@@ -653,9 +653,9 @@ class TemporalMobilityEngine:
                         )
                         transit_seconds = (cp.event_timestamp - origin_exit_ping.event_timestamp).total_seconds()
                         speed_mps = dist_m / transit_seconds if transit_seconds > 0 else 0.0
-                        
+
                         is_plausible = speed_mps <= self.max_transit_speed_mps
-                        
+
                         if is_plausible:
                             event_counter += 1
                             trans_id = f"TR_{origin_store_id}_{destination_store_id}_{dev_id}_{event_counter:04d}"
@@ -680,7 +680,7 @@ class TemporalMobilityEngine:
                     else:
                         # OUTSIDE_PAIR or SHARED_PAIR: permitted intermediate traversal
                         cand_idx += 1
-                
+
                 if not found_transition:
                     idx = next_idx
 
@@ -694,18 +694,18 @@ class TemporalMobilityEngine:
         # Build device catchment sets
         store_devices: Dict[str, Set[str]] = {s_id: set() for s_id in self.sorted_store_ids}
         store_pings: Dict[str, int] = {s_id: 0 for s_id in self.sorted_store_ids}
-        
+
         for p in pings:
             for s_id in p.intersecting_stores:
                 store_devices[s_id].add(p.device_id)
                 store_pings[s_id] += 1
-        
+
         rows: List[Dict[str, Any]] = []
-        
+
         for a, b in self.unordered_pairs:
             store_a = self.stores[a]
             store_b = self.stores[b]
-            
+
             # Exact 32-gon polygon-polygon intersection area
             inter_area = compute_exact_32gon_intersection_area(
                 store_a.catchment_polygon, store_b.catchment_polygon
@@ -714,31 +714,31 @@ class TemporalMobilityEngine:
             area_b = compute_polygon_area(store_b.catchment_polygon)
             union_polygon_area = area_a + area_b - inter_area
             gor = inter_area / union_polygon_area if union_polygon_area > 0 else 0.0
-            
+
             # Shared devices
             devs_a = store_devices[a]
             devs_b = store_devices[b]
             shared_devs = devs_a & devs_b
             union_devs = devs_a | devs_b
-            
+
             dji = len(shared_devs) / len(union_devs) if len(union_devs) > 0 else 0.0
             min_devs = min(len(devs_a), len(devs_b))
             doc = len(shared_devs) / min_devs if min_devs > 0 else 0.0
-            
+
             # Total shared lens pings (pings located inside both catchments)
             shared_lens_pings = sum(1 for p in pings if a in p.intersecting_stores and b in p.intersecting_stores)
-            
+
             # Hourly shared devices across 14 operating hours
             hourly_shared: Dict[int, Set[str]] = {h: set() for h in OPERATING_HOURS}
             for p in pings:
                 h = p.local_timestamp.hour
                 if h in hourly_shared and a in p.intersecting_stores and b in p.intersecting_stores:
                     hourly_shared[h].add(p.device_id)
-            
+
             hourly_counts = [len(dev_set) for dev_set in hourly_shared.values()]
             mean_hourly_shared = sum(hourly_counts) / len(hourly_counts) if hourly_counts else 0.0
             peak_hourly_shared = max(hourly_counts) if hourly_counts else 0
-            
+
             rows.append({
                 "store_id_a": a,
                 "store_id_b": b,
@@ -750,7 +750,7 @@ class TemporalMobilityEngine:
                 "mean_hourly_shared_devices": round_decimal(mean_hourly_shared, 2),
                 "peak_hourly_shared_devices": peak_hourly_shared,
             })
-        
+
         return rows
 
     def compute_fct_store_pairwise_hourly_overlap(
@@ -759,18 +759,18 @@ class TemporalMobilityEngine:
     ) -> List[Dict[str, Any]]:
         """Compute fct_store_pairwise_hourly_overlap table (6 pairs x 14 operating hours = 84 rows)."""
         rows: List[Dict[str, Any]] = []
-        
+
         for a, b in self.unordered_pairs:
             # Pre-filter pings in both catchments
             pair_pings = [p for p in pings if a in p.intersecting_stores and b in p.intersecting_stores]
             total_pair_pings = len(pair_pings)
-            
+
             for h in OPERATING_HOURS:
                 h_pings = [p for p in pair_pings if p.local_timestamp.hour == h]
                 h_devs = len({p.device_id for p in h_pings})
                 h_ping_count = len(h_pings)
                 diurnal_share = h_ping_count / total_pair_pings if total_pair_pings > 0 else 0.0
-                
+
                 rows.append({
                     "store_id_a": a,
                     "store_id_b": b,
@@ -779,7 +779,7 @@ class TemporalMobilityEngine:
                     "shared_ping_volume": h_ping_count,
                     "hourly_diurnal_share": round_decimal(diurnal_share, 4),
                 })
-        
+
         return rows
 
     def compute_fct_store_cross_catchment_transitions(
@@ -792,34 +792,34 @@ class TemporalMobilityEngine:
         for p in pings:
             for s_id in p.intersecting_stores:
                 store_devices[s_id].add(p.device_id)
-        
+
         rows: List[Dict[str, Any]] = []
-        
+
         for orig, dest in self.directed_pairs:
             orig_dev_count = len(store_devices[orig])
             transitions = self.extract_transitions_for_pair(pings, orig, dest)
-            
+
             # Filter by windows
             u15 = len({t.device_id for t in transitions if t.duration_minutes <= 15.0})
             u30 = len({t.device_id for t in transitions if t.duration_minutes <= 30.0})
             u60 = len({t.device_id for t in transitions if t.duration_minutes <= 60.0})
-            
+
             # Contract Invariant Check
             if u60 > orig_dev_count:
                 raise ValueError(
                     f"CONTRACT_INVARIANT_VIOLATION: Transitioning devices ({u60}) exceed origin devices ({orig_dev_count}) for {orig}->{dest}."
                 )
-            
+
             pctr15 = round_decimal(u15 / orig_dev_count, 4) if orig_dev_count > 0 else None
             pctr30 = round_decimal(u30 / orig_dev_count, 4) if orig_dev_count > 0 else None
             pctr60 = round_decimal(u60 / orig_dev_count, 4) if orig_dev_count > 0 else None
-            
+
             durations = [t.duration_minutes for t in transitions]
             speeds = [t.transit_speed_mps for t in transitions]
-            
+
             median_dur = round_decimal(float(sorted(durations)[len(durations) // 2]), 2) if durations else None
             mean_speed = round_decimal(sum(speeds) / len(speeds), 2) if speeds else None
-            
+
             rows.append({
                 "origin_store_id": orig,
                 "destination_store_id": dest,
@@ -834,7 +834,7 @@ class TemporalMobilityEngine:
                 "median_transit_minutes": median_dur,
                 "mean_transit_speed_mps": mean_speed,
             })
-        
+
         return rows
 
     def compute_fct_store_temporal_opportunity(
@@ -843,7 +843,7 @@ class TemporalMobilityEngine:
     ) -> List[Dict[str, Any]]:
         """Compute fct_store_temporal_opportunity table (4 stores)."""
         rows: List[Dict[str, Any]] = []
-        
+
         for s_id in self.sorted_store_ids:
             # Filter pings in this store catchment during operating hours (08:00 to 21:59)
             s_pings = [
@@ -851,22 +851,22 @@ class TemporalMobilityEngine:
                 if s_id in p.intersecting_stores and p.local_timestamp.hour in OPERATING_HOURS
             ]
             total_op_volume = len(s_pings)
-            
+
             # Hourly volumes
             hourly_vols: Dict[int, int] = {h: 0 for h in OPERATING_HOURS}
             for p in s_pings:
                 hourly_vols[p.local_timestamp.hour] += 1
-            
+
             vol_values = list(hourly_vols.values())
             sorted_vols = sorted(vol_values)
-            
+
             # Median volume
             n = len(sorted_vols)
             if n % 2 == 1:
                 median_vol = float(sorted_vols[n // 2])
             else:
                 median_vol = float(sorted_vols[n // 2 - 1] + sorted_vols[n // 2]) / 2.0
-            
+
             # Peak volume and deterministic earliest peak hour tie-breaking
             max_vol = max(vol_values) if vol_values else 0
             peak_hour = None
@@ -874,21 +874,21 @@ class TemporalMobilityEngine:
                 if hourly_vols[h] == max_vol:
                     peak_hour = h
                     break
-            
+
             peak_window = f"{peak_hour:02d}:00" if peak_hour is not None else None
-            
+
             # Zero-median safety
             has_zero_median = math.isclose(median_vol, 0.0)
             if has_zero_median:
                 phi = None
             else:
                 phi = round_decimal(max_vol / median_vol, 2)
-            
+
             # Low-Activity Hour Share (LAHS) at 50% median
             low_thresh = 0.50 * median_vol
             low_count = sum(1 for v in vol_values if v < low_thresh)
             lahs = round_decimal(low_count / len(OPERATING_HOURS), 4)
-            
+
             rows.append({
                 "store_id": s_id,
                 "operating_volume": total_op_volume,
@@ -901,11 +901,122 @@ class TemporalMobilityEngine:
                 "low_activity_hours_count": low_count,
                 "low_activity_hour_share": lahs,
             })
-        
+
         return rows
+
+    def compute_fct_store_cannibalization_analysis(
+        self,
+        pings: Sequence[MobilityPing],
+    ) -> List[Dict[str, Any]]:
+        """Compute fct_store_cannibalization_analysis table (per-store cannibalization and multi-store metrics)."""
+        store_devices: Dict[str, Set[str]] = {s_id: set() for s_id in self.sorted_store_ids}
+        store_pings: Dict[str, int] = {s_id: 0 for s_id in self.sorted_store_ids}
+        device_stores: Dict[str, Set[str]] = {}
+
+        min_ts = None
+        max_ts = None
+
+        for p in pings:
+            for s_id in p.intersecting_stores:
+                store_devices[s_id].add(p.device_id)
+                store_pings[s_id] += 1
+                if p.device_id not in device_stores:
+                    device_stores[p.device_id] = set()
+                device_stores[p.device_id].add(s_id)
+
+                if min_ts is None or p.local_timestamp < min_ts:
+                    min_ts = p.local_timestamp
+                if max_ts is None or p.local_timestamp > max_ts:
+                    max_ts = p.local_timestamp
+
+        all_devices = set(device_stores.keys())
+        network_total_devs = len(all_devices)
+        network_multi_devs = sum(1 for s_set in device_stores.values() if len(s_set) >= 2)
+        network_multi_pct = (
+            round_decimal(100.0 * network_multi_devs / network_total_devs, 2)
+            if network_total_devs > 0 else None
+        )
+
+        rows: List[Dict[str, Any]] = []
+        for s_id in self.sorted_store_ids:
+            store_name = self.stores[s_id].store_name
+            s_devs = store_devices[s_id]
+            total_devs = len(s_devs)
+            excl_devs = sum(1 for d in s_devs if len(device_stores[d]) == 1)
+            multi_devs = sum(1 for d in s_devs if len(device_stores[d]) >= 2)
+            store_multi_pct = (
+                round_decimal(100.0 * multi_devs / total_devs, 2)
+                if total_devs > 0 else None
+            )
+
+            rows.append({
+                "store_id": s_id,
+                "store_name": store_name,
+                "total_pings": store_pings[s_id],
+                "distinct_devices_store": total_devs,
+                "exclusive_devices_store": excl_devs,
+                "multi_store_devices_store": multi_devs,
+                "store_multi_visit_percentage": store_multi_pct,
+                "distinct_devices_observed_in_any_store": network_total_devs,
+                "distinct_devices_visiting_2_or_more_stores": network_multi_devs,
+                "network_multi_store_device_percentage": network_multi_pct,
+                "observation_window_start_ist": min_ts,
+                "observation_window_end_ist": max_ts,
+                "observation_timezone": "Asia/Kolkata",
+                "data_provenance": "geopulse_synthetic_v1",
+                "analytical_caveat": "Synthetic trajectory overlap; not indicative of commercial customer cannibalization or revenue loss",
+            })
+
+        return rows
+
+    def compute_fct_network_cannibalization_summary(
+        self,
+        pings: Sequence[MobilityPing],
+    ) -> List[Dict[str, Any]]:
+        """Compute fct_network_cannibalization_summary table (overall network cannibalization KPIs)."""
+        device_stores: Dict[str, Set[str]] = {}
+        total_pings = 0
+        min_ts = None
+        max_ts = None
+
+        for p in pings:
+            for s_id in p.intersecting_stores:
+                total_pings += 1
+                if p.device_id not in device_stores:
+                    device_stores[p.device_id] = set()
+                device_stores[p.device_id].add(s_id)
+
+                if min_ts is None or p.local_timestamp < min_ts:
+                    min_ts = p.local_timestamp
+                if max_ts is None or p.local_timestamp > max_ts:
+                    max_ts = p.local_timestamp
+
+        total_devs = len(device_stores)
+        single_devs = sum(1 for s_set in device_stores.values() if len(s_set) == 1)
+        multi_devs = sum(1 for s_set in device_stores.values() if len(s_set) >= 2)
+
+        multi_pct = round_decimal(100.0 * multi_devs / total_devs, 2) if total_devs > 0 else None
+        single_pct = round_decimal(100.0 * single_devs / total_devs, 2) if total_devs > 0 else None
+
+        return [{
+            "study_area_id": "GEOPULSE_STUDY_AREA",
+            "total_monitored_stores": len(self.stores),
+            "total_membership_pings": total_pings,
+            "distinct_devices_observed_in_any_store": total_devs,
+            "distinct_devices_visiting_single_store": single_devs,
+            "distinct_devices_visiting_2_or_more_stores": multi_devs,
+            "multi_store_device_percentage": multi_pct,
+            "single_store_device_percentage": single_pct,
+            "observation_window_start_ist": min_ts,
+            "observation_window_end_ist": max_ts,
+            "observation_timezone": "Asia/Kolkata",
+            "data_provenance": "geopulse_synthetic_v1",
+            "analytical_caveat": "Synthetic trajectory overlap; not indicative of commercial customer cannibalization or revenue loss",
+        }]
 
     # Aliases
     compute_fct_pairwise_overlap = compute_fct_store_pairwise_overlap
     compute_fct_pairwise_hourly_overlap = compute_fct_store_pairwise_hourly_overlap
     compute_fct_cross_catchment_transitions = compute_fct_store_cross_catchment_transitions
     compute_fct_temporal_opportunity = compute_fct_store_temporal_opportunity
+    compute_cannibalization_analysis = compute_fct_store_cannibalization_analysis

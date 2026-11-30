@@ -134,9 +134,7 @@ models:
         tests:
           - not_null
       - name: hourly_diurnal_share
-        description: "Fraction of daily pairwise shared ping volume occurring during operating hour h bounded in [0.0000, 1.0000]."
-        tests:
-          - not_null
+        description: "Fraction of daily pairwise shared ping volume occurring during operating hour h, bounded in [0.0000, 1.0000] when defined, and NULL when the pair has zero total operating shared pings."
 
   - name: fct_store_cross_catchment_transitions
     description: >

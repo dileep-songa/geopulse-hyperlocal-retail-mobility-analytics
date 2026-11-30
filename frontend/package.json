@@ -1,0 +1,30 @@
+{
+  "name": "geopulse-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@kepler.gl/actions": "3.2.6",
+    "@kepler.gl/components": "3.2.6",
+    "@kepler.gl/processors": "3.2.6",
+    "@kepler.gl/reducers": "3.2.6",
+    "kepler.gl": "^3.2.6",
+    "lucide-react": "^1.16.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-redux": "^8.0.5",
+    "redux": "^4.2.1",
+    "styled-components": "^6.1.8"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.2.0"
+  }
+}
