@@ -1,202 +1,205 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import KeplerGl from '@kepler.gl/components';
-import { addDataToMap, wrapTo } from '@kepler.gl/actions';
+import {
+  addDataToMap,
+  replaceDataInMap,
+  layerConfigChange,
+  loadMapStyleErr,
+  wrapTo,
+} from '@kepler.gl/actions';
 import { processGeojson } from '@kepler.gl/processors';
-import { Map, Layers, RefreshCw, Eye } from 'lucide-react';
+import { Map } from 'lucide-react';
+import {
+  GEOPULSE_MAP_ID,
+  GEOPULSE_BASEMAP_STYLE_ID,
+  enrichKeplerStoreFeatures,
+  buildKeplerDatasetEntries,
+  buildKeplerMapConfig,
+  getLayerVisibilityUpdates,
+  computeResponsiveMapSize,
+  getBasemapDisplayStatus,
+} from '../utils/mapHelpers.js';
 
-const MAP_ID = 'geopulse_map';
-
-// Public demo token or empty string fallback for free Carto basemaps
+// Token-free Carto DarkMatter basemap is used by default; optional env override supported
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
 
 export default function KeplerGlMap({
+  stores = [],
+  cannibalizationData = [],
   keplerDatasets,
-  selectedStore,
+  selectedStore = null,
   onSelectStore,
-  width = 800,
-  height = 540,
+  layerVisibility = { catchments: true, transitions: true, overlapLens: true },
 }) {
   const dispatch = useDispatch();
-  const [dataLoaded, setDataLoaded] = useState(false);
-  const containerRef = useRef(null);
+  const initializedRef = useRef(false);
+  const lastDatasetSignatureRef = useRef(null);
+  const mapContainerRef = useRef(null);
+  const [mapSize, setMapSize] = useState({ width: 960, height: 540 });
 
-  // Read kepler.gl instance state from Redux store
-  const keplerState = useSelector((state) => state.keplerGl?.[MAP_ID]);
+  const keplerState = useSelector((state) => state.keplerGl?.[GEOPULSE_MAP_ID]);
+  const visLayers = keplerState?.visState?.layers;
+  const basemapStatus = getBasemapDisplayStatus(keplerState?.mapStyle);
 
+  // Measure map viewport responsively using ResizeObserver with window resize fallback
   useEffect(() => {
-    if (!keplerDatasets || dataLoaded) return;
+    const node = mapContainerRef.current;
+    if (!node) return undefined;
 
-    try {
-      const datasetsToLoad = [];
+    const updateSize = () => {
+      const rect = node.getBoundingClientRect();
+      setMapSize((prev) => computeResponsiveMapSize(rect, prev));
+    };
 
-      // 1. Candidate Store Locations (Point FeatureCollection)
-      if (keplerDatasets.stores?.features?.length) {
-        datasetsToLoad.push({
-          info: {
-            id: 'candidate_stores',
-            label: 'Candidate Retail Stores',
-            color: [37, 99, 235],
-          },
-          data: processGeojson(keplerDatasets.stores),
+    updateSize();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (entry?.contentRect) {
+          setMapSize((prev) => computeResponsiveMapSize(entry.contentRect, prev));
+        } else {
+          updateSize();
+        }
+      });
+      observer.observe(node);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, []);
+
+  // Load all 5 datasets and configure 5 Kepler layers + token-free Carto basemap on mount,
+  // then synchronize FilterBar store selections cleanly via replaceDataInMap
+  useEffect(() => {
+    if (!keplerDatasets) return;
+
+    const enrichedDatasets = enrichKeplerStoreFeatures(
+      keplerDatasets,
+      cannibalizationData,
+      selectedStore
+    );
+
+    const hasVisitorTooltipData = Boolean(
+      enrichedDatasets?.stores?.features?.some(
+        (f) => f?.properties?.distinct_devices_store != null
+      )
+    );
+
+    const entries = buildKeplerDatasetEntries(
+      enrichedDatasets,
+      selectedStore,
+      processGeojson,
+      { preserveStoreContext: true }
+    );
+    if (entries.length === 0) return;
+
+    const signature = JSON.stringify({
+      selectedStore: selectedStore || null,
+      hasVisitorTooltipData,
+      counts: entries.map((e) => [e.info.id, e.data.rows.length]),
+    });
+
+    if (!initializedRef.current) {
+      const datasetsToLoad = entries.map(({ info, data }) => ({ info, data }));
+      const config = buildKeplerMapConfig({
+        layerVisibility,
+        styleType: GEOPULSE_BASEMAP_STYLE_ID,
+        includeVisitorTooltip: hasVisitorTooltipData,
+      });
+
+      const dispatchResult = dispatch(
+        wrapTo(
+          GEOPULSE_MAP_ID,
+          addDataToMap({
+            datasets: datasetsToLoad,
+            options: {
+              centerMap: true,
+              readOnly: false,
+              keepExistingConfig: false,
+            },
+            config,
+          })
+        )
+      );
+      if (dispatchResult && typeof dispatchResult.catch === 'function') {
+        dispatchResult.catch((err) => {
+          dispatch(
+            wrapTo(
+              GEOPULSE_MAP_ID,
+              loadMapStyleErr([GEOPULSE_BASEMAP_STYLE_ID], err)
+            )
+          );
         });
       }
+      initializedRef.current = true;
+      lastDatasetSignatureRef.current = signature;
+      return;
+    }
 
-      // 2. 500m Store Catchment Buffers (Regular 32-gon Polygon FeatureCollection)
-      if (keplerDatasets.catchments?.features?.length) {
-        datasetsToLoad.push({
-          info: {
-            id: 'store_catchments',
-            label: '500m Catchments (32-gons)',
-            color: [59, 130, 246],
-          },
-          data: processGeojson(keplerDatasets.catchments),
-        });
-      }
+    if (lastDatasetSignatureRef.current === signature) {
+      return;
+    }
 
-      // 3. Physical Overlap Lens (Intersection Polygon FeatureCollection)
-      if (keplerDatasets.overlap_lens?.features?.length) {
-        datasetsToLoad.push({
-          info: {
-            id: 'catchment_overlap_lens',
-            label: 'Catchment Overlap Lens (Store A-B, 29,518 m²)',
-            color: [16, 185, 129],
-          },
-          data: processGeojson(keplerDatasets.overlap_lens),
-        });
-      }
+    let cancelled = false;
 
-      // 4. Directed Cross-Catchment Transition Vectors (LineString FeatureCollection)
-      if (keplerDatasets.transitions?.features?.length) {
-        datasetsToLoad.push({
-          info: {
-            id: 'directed_transitions',
-            label: 'Directed Cross-Catchment Transitions',
-            color: [245, 158, 11],
-          },
-          data: processGeojson(keplerDatasets.transitions),
-        });
-      }
-
-      // 5. Aggregated Mobility Footfall Observations
-      if (keplerDatasets.mobility_observations?.features?.length) {
-        datasetsToLoad.push({
-          info: {
-            id: 'mobility_observations',
-            label: 'Aggregated Mobility Footfall',
-            color: [168, 85, 247],
-          },
-          data: processGeojson(keplerDatasets.mobility_observations),
-        });
-      }
-
-      if (datasetsToLoad.length > 0) {
-        // Dispatch official Kepler.gl addDataToMap action wrapped to our map instance
-        dispatch(
+    const syncFilteredDatasets = async () => {
+      for (const { info, data } of entries) {
+        if (cancelled) return;
+        const replaceResult = dispatch(
           wrapTo(
-            MAP_ID,
-            addDataToMap({
-              datasets: datasetsToLoad,
-              options: {
-                centerMap: true,
-                readOnly: false,
-                keepExistingConfig: false,
-              },
-              config: {
-                version: 'v1',
-                config: {
-                  mapState: {
-                    latitude: 12.978,
-                    longitude: 77.640,
-                    zoom: 13.2,
-                    pitch: 25.0,
-                    bearing: 0,
-                  },
-                  mapStyle: {
-                    styleType: 'dark',
-                  },
-                  visState: {
-                    filters: [],
-                    layers: [
-                      {
-                        id: 'catchments_layer',
-                        type: 'geojson',
-                        config: {
-                          dataId: 'store_catchments',
-                          label: '500m Catchment 32-gons',
-                          color: [59, 130, 246],
-                          columns: { geojson: '_geojson' },
-                          isVisible: true,
-                          visConfig: {
-                            opacity: 0.30,
-                            strokeOpacity: 0.85,
-                            thickness: 2,
-                            strokeColor: [37, 99, 235],
-                            filled: true,
-                            stroked: true,
-                          },
-                        },
-                      },
-                      {
-                        id: 'stores_layer',
-                        type: 'geojson',
-                        config: {
-                          dataId: 'candidate_stores',
-                          label: 'Candidate Store Centroids',
-                          color: [239, 68, 68],
-                          columns: { geojson: '_geojson' },
-                          isVisible: true,
-                          visConfig: {
-                            radius: 12,
-                            opacity: 0.95,
-                            filled: true,
-                          },
-                        },
-                      },
-                      {
-                        id: 'transitions_layer',
-                        type: 'geojson',
-                        config: {
-                          dataId: 'directed_transitions',
-                          label: 'Directed Transitions (194 Events)',
-                          color: [245, 158, 11],
-                          columns: { geojson: '_geojson' },
-                          isVisible: true,
-                          visConfig: {
-                            opacity: 0.75,
-                            thickness: 3,
-                            strokeColor: [245, 158, 11],
-                          },
-                        },
-                      },
-                    ],
-                  },
-                },
-              },
+            GEOPULSE_MAP_ID,
+            replaceDataInMap({
+              datasetToReplaceId: info.id,
+              datasetToUse: { info, data },
+              options: { keepExistingConfig: true, centerMap: false },
             })
           )
         );
-        setDataLoaded(true);
+        if (replaceResult && typeof replaceResult.then === 'function') {
+          await replaceResult;
+        }
       }
-    } catch (err) {
-      console.warn('Kepler.gl data dispatch warning:', err);
+      if (!cancelled) {
+        lastDatasetSignatureRef.current = signature;
+      }
+    };
+
+    syncFilteredDatasets().catch((err) => {
+      console.warn('Kepler.gl dataset filter sync warning:', err);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [keplerDatasets, cannibalizationData, selectedStore, dispatch, layerVisibility]);
+
+  // Synchronize FilterBar layer checkboxes with actual Kepler.gl Redux layer visibility
+  useEffect(() => {
+    if (!initializedRef.current || !visLayers) return;
+
+    const updates = getLayerVisibilityUpdates(visLayers, layerVisibility);
+    for (const { layer, isVisible } of updates) {
+      dispatch(wrapTo(GEOPULSE_MAP_ID, layerConfigChange(layer, { isVisible })));
     }
-  }, [keplerDatasets, dataLoaded, dispatch]);
+  }, [visLayers, layerVisibility, dispatch]);
 
   return (
-    <div
-      ref={containerRef}
-      className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden relative shadow-2xl flex flex-col min-h-[560px]"
-    >
+    <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden relative shadow-2xl flex flex-col">
       {/* Top Map Toolbar */}
-      <div className="bg-slate-950/80 border-b border-slate-800/80 px-4 py-2.5 flex items-center justify-between text-xs backdrop-blur-md z-10">
-        <div className="flex items-center gap-2">
+      <div className="bg-slate-950/80 border-b border-slate-800/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs backdrop-blur-md z-10">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="font-semibold text-slate-200 flex items-center gap-1.5">
             <Map className="w-4 h-4 text-emerald-400" />
             Official Kepler.gl Geospatial Intelligence View
           </span>
-          <span className="text-[10px] bg-emerald-950/70 border border-emerald-800 px-2 py-0.5 rounded text-emerald-300 font-mono">
+          <span className="text-[10px] bg-emerald-950 border border-emerald-800 px-2 py-0.5 rounded text-emerald-300 font-mono">
             KeplerGl v3.2.6 (WebGL / deck.gl Engine)
+          </span>
+          <span className="text-[10px] bg-slate-800 border border-slate-700 px-2 py-0.5 rounded text-slate-300 font-mono">
+            {basemapStatus.label}
           </span>
         </div>
 
@@ -205,18 +208,76 @@ export default function KeplerGlMap({
             Bengaluru Corridor: 12.9780°N, 77.6400°E
           </span>
           <span className="text-[10px] bg-slate-800 px-2 py-0.5 rounded text-slate-300 font-mono">
+            {selectedStore ? `Focus: ${selectedStore}` : 'Focus: All 4 Stores'}
+          </span>
+          <span className="text-[10px] bg-slate-800 px-2 py-0.5 rounded text-slate-300 font-mono">
             {keplerState ? 'Redux Synced' : 'Initializing Store...'}
           </span>
         </div>
       </div>
 
-      {/* Official KeplerGl Component Container */}
-      <div className="relative flex-1 w-full min-h-[500px]">
+      {/* Store Legend & Quick Focus Strip (always readable alongside WebGL map labels) */}
+      {Array.isArray(stores) && stores.length > 0 && (
+        <div
+          className="bg-slate-900 border-b border-slate-800 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+          aria-label="Store label legend and focus controls"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-slate-400 font-medium">Stores:</span>
+            {stores.map((s) => {
+              const isFocused = selectedStore === s.store_id;
+              const isDimmed = selectedStore !== null && !isFocused;
+              return (
+                <button
+                  key={s.store_id}
+                  type="button"
+                  onClick={() =>
+                    onSelectStore?.(isFocused ? null : s.store_id)
+                  }
+                  style={{ opacity: isDimmed ? 0.55 : 1 }}
+                  className={`flex items-center gap-1.5 px-2 py-0.5 rounded border transition-colors ${
+                    isFocused
+                      ? 'bg-slate-700 border-blue-500 text-white font-semibold'
+                      : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full inline-block"
+                    style={{ backgroundColor: s.color }}
+                  />
+                  <span className="font-mono font-semibold text-white">
+                    {s.store_id}
+                  </span>
+                  <span className="text-slate-300">
+                    {s.store_name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {selectedStore !== null && onSelectStore && (
+            <button
+              type="button"
+              onClick={() => onSelectStore(null)}
+              className="px-2 py-0.5 rounded bg-blue-600 text-white font-medium hover:bg-slate-700 transition-colors"
+            >
+              Show All 4 Stores
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Responsive Official KeplerGl Container */}
+      <div
+        ref={mapContainerRef}
+        className="relative w-full"
+        style={{ height: 'clamp(440px, 60vh, 640px)', minHeight: '440px' }}
+      >
         <KeplerGl
-          id={MAP_ID}
+          id={GEOPULSE_MAP_ID}
           mapboxApiAccessToken={MAPBOX_TOKEN}
-          width={width}
-          height={height}
+          width={mapSize.width}
+          height={mapSize.height}
         />
       </div>
     </div>

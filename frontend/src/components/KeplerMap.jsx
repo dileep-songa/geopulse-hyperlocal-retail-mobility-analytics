@@ -35,24 +35,32 @@ export default function KeplerMap({
           </span>
         </div>
 
-        <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 p-0.5 rounded-lg">
+        <div
+          className="flex items-center gap-1 bg-slate-900 border border-slate-800 p-1 rounded-lg"
+          role="group"
+          aria-label="Map rendering engine selector"
+        >
           <button
+            type="button"
+            aria-pressed={activeEngine === 'kepler'}
             onClick={() => setActiveEngine('kepler')}
             className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors flex items-center gap-1 ${
               activeEngine === 'kepler'
                 ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                : 'bg-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800'
             }`}
           >
             <Sparkles className="w-3 h-3" />
             Official Kepler.gl
           </button>
           <button
+            type="button"
+            aria-pressed={activeEngine === 'vector'}
             onClick={() => setActiveEngine('vector')}
             className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
               activeEngine === 'vector'
                 ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                : 'bg-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800'
             }`}
           >
             Vector Topology (SVG)
@@ -63,15 +71,19 @@ export default function KeplerMap({
       {/* Render Selected Engine */}
       {activeEngine === 'kepler' ? (
         <KeplerGlMap
+          stores={stores}
+          cannibalizationData={cannibalizationData}
           keplerDatasets={keplerDatasets}
           selectedStore={selectedStore}
           onSelectStore={onSelectStore}
+          layerVisibility={layerVisibility}
         />
       ) : (
         <CustomSvgMap
           stores={stores}
           cannibalizationData={cannibalizationData}
           transitions={transitions}
+          keplerDatasets={keplerDatasets}
           selectedStore={selectedStore}
           onSelectStore={onSelectStore}
           layerVisibility={layerVisibility}

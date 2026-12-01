@@ -1,5 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { ZoomIn, ZoomOut, RotateCcw, Info, Compass } from 'lucide-react';
+import {
+  getTransitionStoreNames,
+  getVisibleOverlapLenses,
+  getStoreLabelPlacement,
+  getStoreLabelDisplay,
+  getStoreTooltipDetails,
+} from '../utils/mapHelpers.js';
 
 // Study area geodetic bounding box (Bangalore Indiranagar / Koramangala retail corridor)
 const BBOX = {
@@ -29,6 +36,7 @@ export default function KeplerMap({
   stores,
   cannibalizationData,
   transitions,
+  keplerDatasets,
   selectedStore,
   onSelectStore,
   layerVisibility,
@@ -99,6 +107,16 @@ export default function KeplerMap({
 
         {/* View Controls */}
         <div className="flex items-center gap-1.5">
+          {selectedStore !== null && (
+            <button
+              type="button"
+              onClick={() => onSelectStore(null)}
+              className="px-2 py-1 rounded bg-blue-600 text-white text-[11px] font-medium mr-1"
+              title="Reset Store Filter"
+            >
+              All 4 Stores
+            </button>
+          )}
           <button
             onClick={() => setZoom((z) => Math.min(z + 0.25, 2.5))}
             className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
@@ -252,107 +270,161 @@ export default function KeplerMap({
               );
             })}
 
-          {/* 3. Physical Shared Lens Intersection Areas (Highlight) */}
+          {/* 3. Physical Shared Lens Intersection Areas (Rendered from supplied GeoJSON lenses) */}
           {layerVisibility.overlapLens && (
-            <g className="pointer-events-none">
-              {/* Highlight intersection between Store A and Store B */}
-              {(() => {
-                const sA = stores.find((s) => s.store_id === 'STORE_A');
-                const sB = stores.find((s) => s.store_id === 'STORE_B');
-                if (sA && sB) {
-                  const [ax, ay] = project(sA.longitude, sA.latitude);
-                  const [bx, by] = project(sB.longitude, sB.latitude);
-                  const midX = (ax + bx) / 2;
-                  const midY = (ay + by) / 2;
+            <g>
+              {getVisibleOverlapLenses(keplerDatasets, selectedStore).map((lens) => {
+                const ring = lens.geometry.coordinates[0];
+                const lensPath =
+                  ring
+                    .map(([lon, lat], idx) => {
+                      const [px, py] = project(lon, lat);
+                      return `${idx === 0 ? 'M' : 'L'} ${px.toFixed(2)} ${py.toFixed(2)}`;
+                    })
+                    .join(' ') + ' Z';
+                const projectedPts = ring.slice(0, -1).map(([lon, lat]) => project(lon, lat));
+                const centroidPts = projectedPts.length > 0 ? projectedPts : ring.map(([lon, lat]) => project(lon, lat));
+                const cx = centroidPts.reduce((acc, pt) => acc + pt[0], 0) / centroidPts.length;
+                const cy = centroidPts.reduce((acc, pt) => acc + pt[1], 0) / centroidPts.length;
+                const isHovered = hoveredEntity?.type === 'lens' && hoveredEntity.id === lens.id;
 
-                  return (
-                    <g key="lens_ab">
-                      <ellipse
-                        cx={midX}
-                        cy={midY}
-                        rx="22"
-                        ry="42"
-                        fill="#10b981"
-                        fillOpacity="0.35"
-                        stroke="#34d399"
-                        strokeWidth="2"
-                        strokeDasharray="2 2"
-                      />
-                      <text
-                        x={midX}
-                        y={midY - 48}
-                        fill="#34d399"
-                        fontSize="9"
-                        fontFamily="monospace"
-                        textAnchor="middle"
-                        fontWeight="600"
-                      >
-                        Lens Area: 29,518 m² (GOR: 0.0193)
-                      </text>
-                    </g>
-                  );
-                }
-                return null;
-              })()}
+                return (
+                  <g key={lens.id} data-lens-id={lens.id}>
+                    <path
+                      d={lensPath}
+                      fill="#10b981"
+                      fillOpacity={isHovered ? 0.55 : 0.35}
+                      stroke="#34d399"
+                      strokeWidth={isHovered ? 2.5 : 1.75}
+                      strokeDasharray="2 2"
+                      className="cursor-pointer transition-all duration-150"
+                      onMouseEnter={() =>
+                        setHoveredEntity({
+                          type: 'lens',
+                          id: lens.id,
+                          data: lens.properties,
+                        })
+                      }
+                    />
+                    <text
+                      x={cx}
+                      y={cy}
+                      fill="#6ee7b7"
+                      fontSize="8.5"
+                      fontFamily="monospace"
+                      textAnchor="middle"
+                      fontWeight="600"
+                      className="pointer-events-none select-none"
+                    >
+                      {`${Math.round(lens.properties.lens_intersection_area_m2).toLocaleString()} m²`}
+                    </text>
+                  </g>
+                );
+              })}
             </g>
           )}
 
-          {/* 4. Store Location Pins & Centroids */}
+          {/* 4. Store Location Pins, Focus Halos & Permanent Labels */}
           {stores.map((s) => {
             const [x, y] = project(s.longitude, s.latitude);
-            const isSelected = selectedStore === s.store_id || selectedStore === null;
+            const hasSelection = selectedStore !== null;
+            const isActiveFocus = selectedStore === s.store_id;
+            const isSelected = !hasSelection || isActiveFocus;
             const cMeta = cannibMap[s.store_id];
+            const placement = getStoreLabelPlacement(s.store_id);
+            const { storeId, storeName } = getStoreLabelDisplay(s);
+            const pillW = Math.max(106, storeName.length * 6.4 + 16);
+            const pillH = 28;
+            const labelCenterX = x + placement.dx;
+            const labelCenterY = y + placement.dy;
+            const pillX = labelCenterX - pillW / 2;
+            const pillY =
+              placement.position === 'below'
+                ? labelCenterY - 4
+                : labelCenterY - pillH + 10;
 
             return (
               <g
                 key={`pin_${s.store_id}`}
-                className="cursor-pointer transition-transform hover:scale-110"
-                onClick={() => onSelectStore(selectedStore === s.store_id ? null : s.store_id)}
+                className="cursor-pointer"
+                opacity={isSelected ? 1 : 0.6}
+                onClick={() => onSelectStore(isActiveFocus ? null : s.store_id)}
                 onMouseEnter={() =>
                   setHoveredEntity({
                     type: 'store',
                     id: s.store_id,
-                    data: { ...s, ...cMeta },
+                    data: { ...s, ...(cMeta || {}) },
                   })
                 }
               >
-                {/* Outer halo */}
-                <circle cx={x} cy={y} r="14" fill={s.color} fillOpacity="0.2" className="animate-pulse" />
+                {/* Outer focus ring / halo */}
+                <circle
+                  cx={x}
+                  cy={y}
+                  r={isActiveFocus ? 18 : 14}
+                  fill={s.color}
+                  fillOpacity={isActiveFocus ? 0.35 : 0.2}
+                  stroke={isActiveFocus ? '#f8fafc' : 'none'}
+                  strokeWidth={isActiveFocus ? 1.5 : 0}
+                  className={isSelected ? 'animate-pulse' : undefined}
+                />
                 {/* Store Centroid Circle */}
                 <circle
                   cx={x}
                   cy={y}
-                  r="7"
+                  r={isActiveFocus ? 9 : 7}
                   fill={s.color}
                   stroke="#ffffff"
-                  strokeWidth="2"
+                  strokeWidth={isActiveFocus ? 2.5 : 2}
                   filter={isSelected ? 'url(#glow)' : undefined}
                 />
-                {/* Store Label */}
+                {/* Connector between pin and label pill */}
+                <line
+                  x1={x}
+                  y1={placement.position === 'below' ? y + 8 : y - 8}
+                  x2={labelCenterX}
+                  y2={placement.position === 'below' ? pillY : pillY + pillH}
+                  stroke={isActiveFocus ? '#93c5fd' : '#475569'}
+                  strokeWidth="1"
+                  className="pointer-events-none"
+                />
+                {/* Permanent high-contrast label background */}
+                <rect
+                  x={pillX}
+                  y={pillY}
+                  width={pillW}
+                  height={pillH}
+                  rx="6"
+                  fill="#0f172a"
+                  fillOpacity="0.94"
+                  stroke={isActiveFocus ? s.color : '#475569'}
+                  strokeWidth={isActiveFocus ? 1.75 : 1}
+                />
+                {/* Store Code (STORE_A..STORE_D) */}
                 <text
-                  x={x}
-                  y={y - 12}
+                  x={labelCenterX}
+                  y={pillY + 11.5}
                   fill="#f8fafc"
-                  fontSize="11"
+                  fontSize="10.5"
+                  fontFamily="monospace"
                   fontWeight="bold"
                   textAnchor="middle"
-                  className="select-none shadow-sm"
+                  className="select-none"
                 >
-                  {s.store_id}
+                  {storeId}
                 </text>
-                {/* Footfall badge */}
-                {cMeta && (
-                  <text
-                    x={x}
-                    y={y + 19}
-                    fill="#94a3b8"
-                    fontSize="9"
-                    fontFamily="monospace"
-                    textAnchor="middle"
-                  >
-                    {cMeta.distinct_devices_store} devs ({cMeta.store_multi_visit_percentage}%)
-                  </text>
-                )}
+                {/* Store Display Name */}
+                <text
+                  x={labelCenterX}
+                  y={pillY + 22.5}
+                  fill="#cbd5e1"
+                  fontSize="9"
+                  fontWeight="500"
+                  textAnchor="middle"
+                  className="select-none"
+                >
+                  {storeName}
+                </text>
               </g>
             );
           })}
@@ -367,59 +439,85 @@ export default function KeplerMap({
               top: Math.max(mousePos.y - 80, 10),
             }}
           >
-            {hoveredEntity.type === 'store' && (
+            {hoveredEntity.type === 'store' && (() => {
+              const details = getStoreTooltipDetails(hoveredEntity.data);
+              if (!details) return null;
+              return (
               <div>
                 <div className="flex items-center gap-2 border-b border-slate-800 pb-1.5 mb-1.5">
                   <span
                     className="w-2.5 h-2.5 rounded-full inline-block"
-                    style={{ backgroundColor: hoveredEntity.data.color }}
+                    style={{ backgroundColor: details.color }}
                   />
-                  <span className="font-bold text-white">{hoveredEntity.data.store_name}</span>
-                  <span className="font-mono text-slate-400">({hoveredEntity.data.store_id})</span>
+                  <span className="font-bold text-white">{details.storeName}</span>
+                  <span className="font-mono text-slate-400">({details.storeId})</span>
                 </div>
                 <div className="space-y-1 text-slate-300">
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Total Pings:</span>
-                    <span className="font-mono font-semibold text-white">
-                      {hoveredEntity.data.total_pings?.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Distinct Devices:</span>
-                    <span className="font-mono font-semibold text-blue-400">
-                      {hoveredEntity.data.distinct_devices_store}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Exclusive Devices:</span>
-                    <span className="font-mono font-semibold text-purple-400">
-                      {hoveredEntity.data.exclusive_devices_store}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Multi-Store Visitors:</span>
-                    <span className="font-mono font-semibold text-amber-400">
-                      {hoveredEntity.data.multi_store_devices_store}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4 border-t border-slate-800 pt-1 mt-1">
-                    <span className="text-slate-400">Multi-Store Rate:</span>
-                    <span className="font-mono font-bold text-emerald-400">
-                      {hoveredEntity.data.store_multi_visit_percentage}%
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-slate-500 mt-1 font-mono">
-                    Coord: {hoveredEntity.data.latitude?.toFixed(4)}°N, {hoveredEntity.data.longitude?.toFixed(4)}°E
-                  </div>
+                  {details.visitorCount != null && (
+                    <div className="flex justify-between gap-4">
+                      <span className="text-slate-400">Visitors (Devices):</span>
+                      <span className="font-mono font-semibold text-blue-400">
+                        {details.visitorCount.toLocaleString()}
+                      </span>
+                    </div>
+                  )}
+                  {details.catchmentRadiusM != null && (
+                    <div className="flex justify-between gap-4">
+                      <span className="text-slate-400">Catchment Radius:</span>
+                      <span className="font-mono font-semibold text-slate-200">
+                        {details.catchmentRadiusM.toLocaleString()} m
+                      </span>
+                    </div>
+                  )}
+                  {details.totalPings != null && (
+                    <div className="flex justify-between gap-4">
+                      <span className="text-slate-400">Total Pings:</span>
+                      <span className="font-mono font-semibold text-white">
+                        {details.totalPings.toLocaleString()}
+                      </span>
+                    </div>
+                  )}
+                  {details.exclusiveDevices != null && (
+                    <div className="flex justify-between gap-4">
+                      <span className="text-slate-400">Exclusive Devices:</span>
+                      <span className="font-mono font-semibold text-purple-400">
+                        {details.exclusiveDevices}
+                      </span>
+                    </div>
+                  )}
+                  {details.multiStoreVisitors != null && (
+                    <div className="flex justify-between gap-4">
+                      <span className="text-slate-400">Multi-Store Visitors:</span>
+                      <span className="font-mono font-semibold text-amber-400">
+                        {details.multiStoreVisitors}
+                      </span>
+                    </div>
+                  )}
+                  {details.multiVisitPct != null && (
+                    <div className="flex justify-between gap-4 border-t border-slate-800 pt-1 mt-1">
+                      <span className="text-slate-400">Multi-Store Rate:</span>
+                      <span className="font-mono font-bold text-emerald-400">
+                        {details.multiVisitPct}%
+                      </span>
+                    </div>
+                  )}
+                  {details.latitude != null && details.longitude != null && (
+                    <div className="text-[10px] text-slate-500 mt-1 font-mono">
+                      Coord: {details.latitude.toFixed(4)}°N, {details.longitude.toFixed(4)}°E
+                    </div>
+                  )}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
-            {hoveredEntity.type === 'transition' && (
+            {hoveredEntity.type === 'transition' && (() => {
+              const { originStoreName, destinationStoreName } = getTransitionStoreNames(hoveredEntity.data);
+              return (
               <div>
                 <div className="font-bold text-amber-400 border-b border-slate-800 pb-1 mb-1.5 flex items-center gap-1.5">
                   <span>
-                    {hoveredEntity.data.origin_name} → {hoveredEntity.data.destination_name}
+                    {originStoreName} → {destinationStoreName}
                   </span>
                 </div>
                 <div className="space-y-1 text-slate-300">
@@ -432,19 +530,62 @@ export default function KeplerMap({
                   <div className="flex justify-between gap-4">
                     <span className="text-slate-400">60-Min PCTR Rate:</span>
                     <span className="font-mono font-semibold text-emerald-400">
-                      {(hoveredEntity.data.pctr_60m * 100).toFixed(2)}%
+                      {hoveredEntity.data.pctr_60m != null
+                        ? `${(hoveredEntity.data.pctr_60m * 100).toFixed(2)}%`
+                        : "—"}
                     </span>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Mean Duration:</span>
+                    <span className="text-slate-400">Median Duration:</span>
                     <span className="font-mono font-semibold text-slate-200">
-                      {hoveredEntity.data.mean_duration_minutes} min
+                      {hoveredEntity.data.median_transit_minutes != null
+                        ? `${hoveredEntity.data.median_transit_minutes} min`
+                        : "—"}
                     </span>
                   </div>
                   <div className="flex justify-between gap-4">
                     <span className="text-slate-400">Mean Speed:</span>
                     <span className="font-mono font-semibold text-slate-200">
-                      {hoveredEntity.data.mean_transit_speed_mps} m/s
+                      {hoveredEntity.data.mean_transit_speed_mps != null
+                        ? `${hoveredEntity.data.mean_transit_speed_mps} m/s`
+                        : "—"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              );
+            })()}
+
+            {hoveredEntity.type === 'lens' && (
+              <div>
+                <div className="font-bold text-emerald-400 border-b border-slate-800 pb-1 mb-1.5">
+                  Overlap Lens: {hoveredEntity.data.pair_id}
+                </div>
+                <div className="space-y-1 text-slate-300">
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-400">Lens Area:</span>
+                    <span className="font-mono font-semibold text-emerald-400">
+                      {hoveredEntity.data.lens_intersection_area_m2?.toLocaleString()} m²
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-400">GOR:</span>
+                    <span className="font-mono font-semibold text-white">
+                      {hoveredEntity.data.geometric_overlap_ratio != null
+                        ? `${(hoveredEntity.data.geometric_overlap_ratio * 100).toFixed(2)}%`
+                        : "—"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-400">Shared Devices:</span>
+                    <span className="font-mono font-semibold text-amber-400">
+                      {hoveredEntity.data.shared_unique_devices}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-400">Lens Pings:</span>
+                    <span className="font-mono font-semibold text-slate-200">
+                      {hoveredEntity.data.total_shared_lens_pings}
                     </span>
                   </div>
                 </div>

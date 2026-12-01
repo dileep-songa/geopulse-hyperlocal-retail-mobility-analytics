@@ -4,11 +4,19 @@
  * addDataToMap dataset ingestion, GeoJSON contracts, and store state.
  */
 
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { createStore, combineReducers, applyMiddleware } from 'redux';
 import { keplerGlReducer, enhanceReduxMiddleware } from '@kepler.gl/reducers';
-import { registerEntry, addDataToMap, wrapTo } from '@kepler.gl/actions';
+import {
+  registerEntry,
+  addDataToMap,
+  replaceDataInMap,
+  layerConfigChange,
+  loadMapStyleErr,
+  wrapTo,
+} from '@kepler.gl/actions';
 import { processGeojson } from '@kepler.gl/processors';
 import KeplerGl from '@kepler.gl/components';
 
@@ -20,6 +28,24 @@ import {
   MOCK_TRANSITIONS,
   MOCK_KEPLER_DATASETS,
 } from '../src/data/mockData.js';
+import { createGeoPulseStore } from '../src/store.js';
+import {
+  GEOPULSE_MAP_ID,
+  GEOPULSE_BASEMAP_STYLE_ID,
+  GEOPULSE_BASEMAP_FALLBACK_ID,
+  GEOPULSE_LAYER_IDS,
+  enrichKeplerStoreFeatures,
+  buildKeplerDatasetEntries,
+  buildKeplerMapConfig,
+  getLayerVisibilityUpdates,
+  computeResponsiveMapSize,
+  getBasemapDisplayStatus,
+  getTransitionStoreNames,
+  getVisibleOverlapLenses,
+  getStoreLabelPlacement,
+  getStoreLabelDisplay,
+  getStoreTooltipDetails,
+} from '../src/utils/mapHelpers.js';
 
 test('1. Verify official Kepler.gl component is imported and exported as a valid React component', () => {
   assert.ok(KeplerGl, 'KeplerGl component must be defined');
@@ -143,37 +169,112 @@ test('4. Verify all 5 GeoPulse datasets are ingested into Kepler.gl via addDataT
 });
 
 test('5. Verify GeoPulse map datasets contain valid geometries and coordinates within Bengaluru bounds', () => {
-  // 1. Candidate stores: 4 valid Points
+  // 1. Candidate stores: 4 valid Points with aligned canonical properties
   assert.strictEqual(MOCK_KEPLER_DATASETS.stores.features.length, 4);
   for (const f of MOCK_KEPLER_DATASETS.stores.features) {
     assert.strictEqual(f.geometry.type, 'Point');
+    assert.ok(f.id.startsWith('pt_'));
     const [lon, lat] = f.geometry.coordinates;
     assert.ok(lon >= 77.62 && lon <= 77.66, `Longitude ${lon} must be within study area`);
     assert.ok(lat >= 12.96 && lat <= 12.99, `Latitude ${lat} must be within study area`);
+    assert.deepStrictEqual(Object.keys(f.properties).sort(), [
+      'catchment_radius_m',
+      'color',
+      'data_provenance',
+      'location_type',
+      'store_id',
+      'store_name',
+    ]);
   }
 
-  // 2. Catchments: 4 regular 32-gons (closed rings of 33 points)
+  // 2. Catchments: 4 regular 32-gons (closed rings of 33 points) with aligned properties
   assert.strictEqual(MOCK_KEPLER_DATASETS.catchments.features.length, 4);
   for (const f of MOCK_KEPLER_DATASETS.catchments.features) {
     assert.strictEqual(f.geometry.type, 'Polygon');
+    assert.ok(f.id.startsWith('catchment_'));
     const ring = f.geometry.coordinates[0];
     assert.strictEqual(ring.length, 33, '32-gon must have 33 coordinates (closed ring)');
     assert.deepStrictEqual(ring[0], ring[32], 'First and last points of closed polygon must match');
+    assert.deepStrictEqual(Object.keys(f.properties).sort(), [
+      'catchment_radius_m',
+      'color',
+      'geometry_type',
+      'store_id',
+      'store_name',
+    ]);
   }
 
-  // 3. Overlap lens: Polygon geometry with exact 29,518.22 m2 area property
-  assert.strictEqual(MOCK_KEPLER_DATASETS.overlap_lens.features.length, 1);
-  const lens = MOCK_KEPLER_DATASETS.overlap_lens.features[0];
-  assert.strictEqual(lens.geometry.type, 'Polygon');
-  assert.strictEqual(lens.properties.lens_intersection_area_m2, 29518.22);
-  assert.strictEqual(lens.properties.geometric_overlap_ratio, 0.0193);
-  assert.strictEqual(lens.properties.total_shared_lens_pings, 95);
+  // 3. Overlap lenses: all three physical intersecting catchment pairs present
+  assert.strictEqual(MOCK_KEPLER_DATASETS.overlap_lens.features.length, 3);
+  const expectedLenses = {
+    lens_STORE_A_STORE_B: {
+      store_a: 'STORE_A',
+      store_b: 'STORE_B',
+      area: 29518.22,
+      gor: 0.0193,
+      shared: 56,
+      pings: 60,
+    },
+    lens_STORE_B_STORE_C: {
+      store_a: 'STORE_B',
+      store_b: 'STORE_C',
+      area: 16111.54,
+      gor: 0.0104,
+      shared: 50,
+      pings: 16,
+    },
+    lens_STORE_B_STORE_D: {
+      store_a: 'STORE_B',
+      store_b: 'STORE_D',
+      area: 23003.02,
+      gor: 0.015,
+      shared: 40,
+      pings: 19,
+    },
+  };
+  for (const lens of MOCK_KEPLER_DATASETS.overlap_lens.features) {
+    const exp = expectedLenses[lens.id];
+    assert.ok(exp, `Unexpected overlap lens id: ${lens.id}`);
+    assert.strictEqual(lens.geometry.type, 'Polygon');
+    const ring = lens.geometry.coordinates[0];
+    assert.ok(ring.length >= 4);
+    assert.deepStrictEqual(ring[0], ring[ring.length - 1], 'Lens ring must be closed');
+    assert.deepStrictEqual(Object.keys(lens.properties).sort(), [
+      'device_jaccard_index',
+      'device_overlap_coefficient',
+      'geometric_overlap_ratio',
+      'geometry_source',
+      'lens_intersection_area_m2',
+      'pair_id',
+      'shared_unique_devices',
+      'store_a',
+      'store_b',
+      'total_shared_lens_pings',
+    ]);
+    assert.strictEqual(lens.properties.store_a, exp.store_a);
+    assert.strictEqual(lens.properties.store_b, exp.store_b);
+    assert.strictEqual(lens.properties.lens_intersection_area_m2, exp.area);
+    assert.strictEqual(lens.properties.geometric_overlap_ratio, exp.gor);
+    assert.strictEqual(lens.properties.shared_unique_devices, exp.shared);
+    assert.strictEqual(lens.properties.total_shared_lens_pings, exp.pings);
+  }
 
-  // 4. Directed transitions: 12 LineStrings
+  // 4. Directed transitions: 12 LineStrings with aligned canonical GeoJSON properties
   assert.strictEqual(MOCK_KEPLER_DATASETS.transitions.features.length, 12);
   for (const f of MOCK_KEPLER_DATASETS.transitions.features) {
     assert.strictEqual(f.geometry.type, 'LineString');
     assert.strictEqual(f.geometry.coordinates.length, 2);
+    assert.deepStrictEqual(Object.keys(f.properties).sort(), [
+      'destination_store_id',
+      'destination_store_name',
+      'mean_transit_speed_mps',
+      'median_transit_minutes',
+      'origin_store_id',
+      'origin_store_name',
+      'pair',
+      'pctr_60m',
+      'total_transitions',
+    ]);
     assert.ok(f.properties.total_transitions > 0);
     assert.ok(f.properties.pctr_60m > 0.0 && f.properties.pctr_60m <= 1.0);
   }
@@ -197,4 +298,364 @@ test('6. Verify authoritative KPI and Cannibalization invariants are preserved',
     MOCK_KPIS.distinct_devices_visiting_single_store + MOCK_KPIS.distinct_devices_visiting_2_or_more_stores,
     350
   );
+});
+
+test('7. Verify transition tooltip name resolution and multi-lens map filtering helpers', () => {
+  // Canonical REST API schema field names resolve directly
+  const apiTransition = MOCK_TRANSITIONS[0];
+  assert.deepStrictEqual(getTransitionStoreNames(apiTransition), {
+    originStoreName: 'GeoPulse Coffee A',
+    destinationStoreName: 'GeoPulse Coffee B',
+  });
+
+  // Explicit fallback handles legacy alias fields if supplied
+  assert.deepStrictEqual(
+    getTransitionStoreNames({
+      origin_store_id: 'STORE_C',
+      destination_store_id: 'STORE_D',
+      origin_name: 'Legacy Origin C',
+      destination_name: 'Legacy Dest D',
+    }),
+    {
+      originStoreName: 'Legacy Origin C',
+      destinationStoreName: 'Legacy Dest D',
+    }
+  );
+
+  // Visible overlap lenses expose all 3 lenses unfiltered and respect store selection
+  assert.deepStrictEqual(
+    getVisibleOverlapLenses(MOCK_KEPLER_DATASETS).map((f) => f.id),
+    ['lens_STORE_A_STORE_B', 'lens_STORE_B_STORE_C', 'lens_STORE_B_STORE_D']
+  );
+  assert.deepStrictEqual(
+    getVisibleOverlapLenses(MOCK_KEPLER_DATASETS, 'STORE_A').map((f) => f.id),
+    ['lens_STORE_A_STORE_B']
+  );
+  assert.deepStrictEqual(
+    getVisibleOverlapLenses(MOCK_KEPLER_DATASETS, 'STORE_B').map((f) => f.id),
+    ['lens_STORE_A_STORE_B', 'lens_STORE_B_STORE_C', 'lens_STORE_B_STORE_D']
+  );
+  assert.deepStrictEqual(
+    getVisibleOverlapLenses(MOCK_KEPLER_DATASETS, 'STORE_D').map((f) => f.id),
+    ['lens_STORE_B_STORE_D']
+  );
+});
+
+test('8. Verify genuine Kepler.gl store initializes token-free Carto basemap, 5 layers, and offline no_map fallback', async () => {
+  const geoStore = createGeoPulseStore();
+  geoStore.dispatch(registerEntry({ id: GEOPULSE_MAP_ID }));
+
+  const initialInstance = geoStore.getState().keplerGl[GEOPULSE_MAP_ID];
+  assert.strictEqual(initialInstance.mapStyle.styleType, GEOPULSE_BASEMAP_STYLE_ID);
+  assert.ok(
+    initialInstance.mapStyle.mapStyles[GEOPULSE_BASEMAP_STYLE_ID].url.includes('basemaps.cartocdn.com'),
+    'dark-matter basemap must use Carto token-free URL'
+  );
+  assert.strictEqual(initialInstance.mapStyle.mapboxApiAccessToken, null);
+
+  // Stub fetch offline inside unit test so Carto style resolution never touches external network
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ version: 8, sources: {}, layers: [] }),
+  });
+
+  try {
+    const entries = buildKeplerDatasetEntries(MOCK_KEPLER_DATASETS, null, processGeojson);
+    assert.strictEqual(entries.length, 5);
+    const config = buildKeplerMapConfig({
+      layerVisibility: { catchments: true, transitions: true, overlapLens: true },
+    });
+    assert.strictEqual(config.config.mapStyle.styleType, GEOPULSE_BASEMAP_STYLE_ID);
+
+    const p = geoStore.dispatch(
+      wrapTo(
+        GEOPULSE_MAP_ID,
+        addDataToMap({
+          datasets: entries.map(({ info, data }) => ({ info, data })),
+          options: { centerMap: true, readOnly: false, keepExistingConfig: false },
+          config,
+        })
+      )
+    );
+    if (p && typeof p.then === 'function') {
+      await p;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const instance = geoStore.getState().keplerGl[GEOPULSE_MAP_ID];
+    assert.strictEqual(Object.keys(instance.visState.datasets).length, 5);
+    assert.deepStrictEqual(
+      instance.visState.layers.map((l) => l.id).sort(),
+      Object.values(GEOPULSE_LAYER_IDS).sort()
+    );
+    assert.strictEqual(
+      instance.visState.layers.find((l) => l.id === GEOPULSE_LAYER_IDS.overlap_lens)?.config.dataId,
+      'overlap_lens'
+    );
+    assert.strictEqual(
+      instance.visState.datasets.overlap_lens.dataContainer.numRows(),
+      3,
+      'All 3 physical overlap lenses must load into Kepler dataset'
+    );
+    assert.strictEqual(getBasemapDisplayStatus(instance.mapStyle).mode, 'carto');
+
+    // Verify LOAD_MAP_STYLE_ERR triggers honest fallback to Kepler's built-in 'no_map' style
+    geoStore.dispatch(
+      wrapTo(GEOPULSE_MAP_ID, loadMapStyleErr([GEOPULSE_BASEMAP_STYLE_ID], new Error('Simulated offline error')))
+    );
+    const fallbackInstance = geoStore.getState().keplerGl[GEOPULSE_MAP_ID];
+    assert.strictEqual(fallbackInstance.mapStyle.styleType, GEOPULSE_BASEMAP_FALLBACK_ID);
+    assert.strictEqual(getBasemapDisplayStatus(fallbackInstance.mapStyle).mode, 'fallback');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('9. Verify FilterBar store filtering, reset restoration, and independent layer visibility toggles in Kepler Redux', async () => {
+  const geoStore = createGeoPulseStore();
+  geoStore.dispatch(registerEntry({ id: GEOPULSE_MAP_ID }));
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ version: 8, sources: {}, layers: [] }),
+  });
+
+  try {
+    const fullEntries = buildKeplerDatasetEntries(MOCK_KEPLER_DATASETS, null, processGeojson);
+    const p = geoStore.dispatch(
+      wrapTo(
+        GEOPULSE_MAP_ID,
+        addDataToMap({
+          datasets: fullEntries.map(({ info, data }) => ({ info, data })),
+          config: buildKeplerMapConfig(),
+        })
+      )
+    );
+    if (p && typeof p.then === 'function') await p;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    // Toggle FilterBar layer checkboxes -> updates actual Kepler.gl Redux layer visibility
+    const initialLayers = geoStore.getState().keplerGl[GEOPULSE_MAP_ID].visState.layers;
+    const hideUpdates = getLayerVisibilityUpdates(initialLayers, {
+      catchments: false,
+      transitions: true,
+      overlapLens: false,
+    });
+    for (const { layer, isVisible } of hideUpdates) {
+      geoStore.dispatch(wrapTo(GEOPULSE_MAP_ID, layerConfigChange(layer, { isVisible })));
+    }
+
+    const updatedLayers = geoStore.getState().keplerGl[GEOPULSE_MAP_ID].visState.layers;
+    assert.strictEqual(updatedLayers.find((l) => l.id === GEOPULSE_LAYER_IDS.catchments).config.isVisible, false);
+    assert.strictEqual(updatedLayers.find((l) => l.id === GEOPULSE_LAYER_IDS.overlap_lens).config.isVisible, false);
+    assert.strictEqual(updatedLayers.find((l) => l.id === GEOPULSE_LAYER_IDS.transitions).config.isVisible, true);
+    assert.strictEqual(updatedLayers.find((l) => l.id === GEOPULSE_LAYER_IDS.stores).config.isVisible, true);
+    assert.strictEqual(updatedLayers.find((l) => l.id === GEOPULSE_LAYER_IDS.mobility_observations).config.isVisible, true);
+
+    // Filter to STORE_A via replaceDataInMap without duplicating datasets or resetting layer visibility
+    const storeAEntries = buildKeplerDatasetEntries(MOCK_KEPLER_DATASETS, 'STORE_A', processGeojson);
+    for (const { info, data } of storeAEntries) {
+      const r = geoStore.dispatch(
+        wrapTo(
+          GEOPULSE_MAP_ID,
+          replaceDataInMap({
+            datasetToReplaceId: info.id,
+            datasetToUse: { info, data },
+            options: { keepExistingConfig: true, centerMap: false },
+          })
+        )
+      );
+      if (r && typeof r.then === 'function') await r;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const filteredVis = geoStore.getState().keplerGl[GEOPULSE_MAP_ID].visState;
+    assert.strictEqual(Object.keys(filteredVis.datasets).length, 5);
+    assert.strictEqual(filteredVis.datasets.candidate_stores.dataContainer.numRows(), 1);
+    assert.strictEqual(filteredVis.datasets.store_catchments.dataContainer.numRows(), 1);
+    assert.strictEqual(filteredVis.datasets.overlap_lens.dataContainer.numRows(), 1);
+    assert.strictEqual(filteredVis.datasets.directed_transitions.dataContainer.numRows(), 6);
+    assert.strictEqual(filteredVis.datasets.mobility_observations.dataContainer.numRows(), 1);
+    assert.strictEqual(filteredVis.layers.find((l) => l.id === GEOPULSE_LAYER_IDS.catchments).config.isVisible, false);
+
+    // Reset filter (All 4 Stores / selectedStore = null) restores complete datasets
+    const resetEntries = buildKeplerDatasetEntries(MOCK_KEPLER_DATASETS, null, processGeojson);
+    for (const { info, data } of resetEntries) {
+      const r = geoStore.dispatch(
+        wrapTo(
+          GEOPULSE_MAP_ID,
+          replaceDataInMap({
+            datasetToReplaceId: info.id,
+            datasetToUse: { info, data },
+            options: { keepExistingConfig: true, centerMap: false },
+          })
+        )
+      );
+      if (r && typeof r.then === 'function') await r;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const resetVis = geoStore.getState().keplerGl[GEOPULSE_MAP_ID].visState;
+    assert.strictEqual(resetVis.datasets.candidate_stores.dataContainer.numRows(), 4);
+    assert.strictEqual(resetVis.datasets.store_catchments.dataContainer.numRows(), 4);
+    assert.strictEqual(resetVis.datasets.overlap_lens.dataContainer.numRows(), 3);
+    assert.strictEqual(resetVis.datasets.directed_transitions.dataContainer.numRows(), 12);
+    assert.strictEqual(resetVis.datasets.mobility_observations.dataContainer.numRows(), 4);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('10. Verify responsive map sizing avoids zero-width init and layout loops', () => {
+  // Zero / missing rect preserves fallback dimensions
+  assert.deepStrictEqual(computeResponsiveMapSize({ width: 0, height: 0 }, { width: 960, height: 540 }), {
+    width: 960,
+    height: 540,
+  });
+
+  // Narrow viewport clamps width >= 320 and height >= 400
+  const narrow = computeResponsiveMapSize({ width: 280, height: 300 }, { width: 960, height: 540 });
+  assert.ok(narrow.width >= 320);
+  assert.ok(narrow.height >= 420);
+
+  // Desktop container updates cleanly
+  const desktop = computeResponsiveMapSize({ width: 1240, height: 560 }, narrow);
+  assert.deepStrictEqual(desktop, { width: 1240, height: 560 });
+
+  // Sub-pixel / 1px jitter returns exact previous object dimensions to prevent ResizeObserver loops
+  const jitter = computeResponsiveMapSize({ width: 1240.4, height: 561 }, desktop);
+  assert.deepStrictEqual(jitter, desktop);
+});
+
+test('11. Verify Kepler.gl stores_layer renders permanent textLabel pills and structured store tooltips', async () => {
+  const geoStore = createGeoPulseStore();
+  geoStore.dispatch(registerEntry({ id: GEOPULSE_MAP_ID }));
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ version: 8, sources: {}, layers: [] }),
+  });
+
+  try {
+    const enriched = enrichKeplerStoreFeatures(
+      MOCK_KEPLER_DATASETS,
+      MOCK_STORE_CANNIBALIZATION,
+      null
+    );
+    // Source mock fixture must remain unmodified (test #5 key contract)
+    assert.strictEqual(
+      MOCK_KEPLER_DATASETS.stores.features[0].properties.distinct_devices_store,
+      undefined
+    );
+    assert.strictEqual(
+      enriched.stores.features[0].properties.distinct_devices_store,
+      146
+    );
+
+    const entries = buildKeplerDatasetEntries(enriched, null, processGeojson, {
+      preserveStoreContext: true,
+    });
+    const config = buildKeplerMapConfig({ includeVisitorTooltip: true });
+    const p = geoStore.dispatch(
+      wrapTo(
+        GEOPULSE_MAP_ID,
+        addDataToMap({
+          datasets: entries.map(({ info, data }) => ({ info, data })),
+          config,
+        })
+      )
+    );
+    if (p && typeof p.then === 'function') await p;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const visState = geoStore.getState().keplerGl[GEOPULSE_MAP_ID].visState;
+    const storesLayer = visState.layers.find((l) => l.id === GEOPULSE_LAYER_IDS.stores);
+    assert.ok(storesLayer, 'stores_layer must exist');
+    assert.strictEqual(storesLayer.type, 'point');
+    assert.strictEqual(storesLayer.config.columnMode, 'geojson');
+    assert.strictEqual(visState.layers[0].id, GEOPULSE_LAYER_IDS.stores);
+
+    const formatted = storesLayer.formatLayerData(visState.datasets);
+    assert.strictEqual(formatted.data.length, 4);
+    assert.strictEqual(formatted.textLabels.length, 2);
+    assert.deepStrictEqual(
+      formatted.data.map((d) => formatted.textLabels[0].getText(d)),
+      ['STORE_A', 'STORE_B', 'STORE_C', 'STORE_D']
+    );
+    assert.deepStrictEqual(
+      formatted.data.map((d) => formatted.textLabels[1].getText(d)),
+      ['GeoPulse Coffee A', 'GeoPulse Coffee B', 'GeoPulse Coffee C', 'GeoPulse Coffee D']
+    );
+    assert.strictEqual(storesLayer.config.textLabel[0].background, true);
+    assert.ok(storesLayer.config.textLabel[0].size >= 12);
+
+    const tooltipFields =
+      visState.interactionConfig.tooltip.config.fieldsToShow.candidate_stores.map(
+        (f) => f.name
+      );
+    assert.deepStrictEqual(tooltipFields, [
+      'store_name',
+      'store_id',
+      'distinct_devices_store',
+      'total_pings_store',
+      'catchment_radius_m',
+      'location_type',
+    ]);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('12. Verify store context retention on focus, anti-overlap SVG offsets, and uninvented tooltips', () => {
+  // SVG anti-overlap layout separates adjacent STORE_B (below) from STORE_D/A/C (above)
+  assert.strictEqual(getStoreLabelPlacement('STORE_B').position, 'below');
+  assert.strictEqual(getStoreLabelPlacement('STORE_D').position, 'above');
+  assert.strictEqual(getStoreLabelPlacement('STORE_A').position, 'above');
+  assert.strictEqual(getStoreLabelPlacement('STORE_C').position, 'above');
+
+  assert.deepStrictEqual(getStoreLabelDisplay(MOCK_STORES[0]), {
+    storeId: 'STORE_A',
+    storeName: 'GeoPulse Coffee A',
+  });
+
+  // Real tooltip mapping includes visitor count & catchment radius when supplied
+  const fullTooltip = getStoreTooltipDetails(MOCK_STORES[0], MOCK_STORE_CANNIBALIZATION[0]);
+  assert.strictEqual(fullTooltip.storeName, 'GeoPulse Coffee A');
+  assert.strictEqual(fullTooltip.visitorCount, 146);
+  assert.strictEqual(fullTooltip.catchmentRadiusM, 500);
+
+  // Missing cannibalization details remain null (never invented/hardcoded)
+  const storeOnlyTooltip = getStoreTooltipDetails(MOCK_STORES[2], null);
+  assert.strictEqual(storeOnlyTooltip.visitorCount, null);
+  assert.strictEqual(storeOnlyTooltip.catchmentRadiusM, 500);
+
+  // preserveStoreContext retains all 4 store markers/labels while filtering secondary layers
+  const focused = enrichKeplerStoreFeatures(
+    MOCK_KEPLER_DATASETS,
+    MOCK_STORE_CANNIBALIZATION,
+    'STORE_A'
+  );
+  const focusedEntries = buildKeplerDatasetEntries(focused, 'STORE_A', processGeojson, {
+    preserveStoreContext: true,
+  });
+  const storesEntry = focusedEntries.find((e) => e.key === 'stores');
+  const transEntry = focusedEntries.find((e) => e.key === 'transitions');
+  const lensEntry = focusedEntries.find((e) => e.key === 'overlap_lens');
+  assert.strictEqual(storesEntry.data.rows.length, 4);
+  assert.strictEqual(transEntry.data.rows.length, 6);
+  assert.strictEqual(lensEntry.data.rows.length, 1);
+});
+
+test('13. Verify dashboard Header replaces Week 3 Milestone with Spatial Intelligence Dashboard', () => {
+  const headerSource = readFileSync(
+    new URL('../src/components/Header.jsx', import.meta.url),
+    'utf8'
+  );
+  assert.ok(!headerSource.includes('Week 3 Milestone'));
+  assert.ok(headerSource.includes('Spatial Intelligence Dashboard'));
+  assert.ok(headerSource.includes('GeoPulse'));
+  assert.ok(headerSource.includes('Hyper-Local Retail Mobility Analytics'));
 });

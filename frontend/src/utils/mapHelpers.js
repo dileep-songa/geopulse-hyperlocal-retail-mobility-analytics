@@ -1,0 +1,608 @@
+/**
+ * Pure map-data, Kepler.gl configuration, filter, and responsive sizing helpers.
+ */
+
+export const GEOPULSE_MAP_ID = 'geopulse_map';
+
+// Built-in Kepler.gl v3.2.6 Carto DarkMatter vector style (no Mapbox token required)
+export const GEOPULSE_BASEMAP_STYLE_ID = 'dark-matter';
+export const GEOPULSE_BASEMAP_FALLBACK_ID = 'no_map';
+
+export const GEOPULSE_DATASET_META = {
+  stores: { id: 'candidate_stores', label: 'Candidate Retail Stores' },
+  catchments: { id: 'store_catchments', label: '500m Catchments (32-gons)' },
+  overlap_lens: { id: 'overlap_lens', label: 'Physical Overlap Lenses' },
+  transitions: { id: 'directed_transitions', label: 'Directed Cross-Catchment Transitions' },
+  mobility_observations: { id: 'mobility_observations', label: 'Aggregated Mobility Footfall' },
+};
+
+export const GEOPULSE_LAYER_IDS = {
+  stores: 'stores_layer',
+  catchments: 'catchments_layer',
+  overlap_lens: 'overlap_lens_layer',
+  transitions: 'transitions_layer',
+  mobility_observations: 'mobility_layer',
+};
+
+export const GEOPULSE_FILTER_TO_LAYER_ID = {
+  catchments: GEOPULSE_LAYER_IDS.catchments,
+  transitions: GEOPULSE_LAYER_IDS.transitions,
+  overlapLens: GEOPULSE_LAYER_IDS.overlap_lens,
+};
+
+const DEFAULT_LAYER_VISIBILITY = {
+  catchments: true,
+  transitions: true,
+  overlapLens: true,
+};
+
+// Directional SVG label offsets calibrated around Bengaluru Indiranagar corridor pins
+// so adjacent markers (notably STORE_B & STORE_D) and transition arcs do not overlap labels.
+export const STORE_SVG_LABEL_LAYOUT = {
+  STORE_A: { dx: 0, dy: -32, position: 'above' },
+  STORE_B: { dx: 0, dy: 28, position: 'below' },
+  STORE_C: { dx: 0, dy: -32, position: 'above' },
+  STORE_D: { dx: 0, dy: -32, position: 'above' },
+};
+
+const DEFAULT_SVG_LABEL_LAYOUT = { dx: 0, dy: -32, position: 'above' };
+
+/**
+ * Resolve non-overlapping SVG label offset metadata for a store pin.
+ */
+export function getStoreLabelPlacement(storeId) {
+  return STORE_SVG_LABEL_LAYOUT[storeId] || DEFAULT_SVG_LABEL_LAYOUT;
+}
+
+/**
+ * Format permanent store badge text cleanly from available store metadata without
+ * inventing synthetic fields.
+ */
+export function getStoreLabelDisplay(store) {
+  if (!store) {
+    return { storeId: '', storeName: '' };
+  }
+  return {
+    storeId: store.store_id || '',
+    storeName: store.store_name || store.store_id || '',
+  };
+}
+
+/**
+ * Extract structured store hover tooltip details strictly from real store and
+ * cannibalization / mobility attributes (missing fields remain null).
+ */
+export function getStoreTooltipDetails(store, cannibalizationRow = null) {
+  if (!store) {
+    return null;
+  }
+  const merged = { ...store, ...(cannibalizationRow || {}) };
+  const radiusRaw = merged.catchment_radius_m;
+  const visitorRaw = merged.distinct_devices_store;
+  const exclusiveRaw = merged.exclusive_devices_store;
+  const multiVisitorRaw = merged.multi_store_devices_store;
+  const multiPctRaw = merged.store_multi_visit_percentage;
+  const pingsRaw = merged.total_pings ?? merged.total_pings_store;
+
+  return {
+    storeId: merged.store_id || '',
+    storeName: merged.store_name || merged.store_id || '',
+    color: merged.color || '#2563eb',
+    catchmentRadiusM: Number.isFinite(Number(radiusRaw)) ? Number(radiusRaw) : null,
+    locationType: merged.location_type || null,
+    visitorCount: Number.isFinite(Number(visitorRaw)) ? Number(visitorRaw) : null,
+    exclusiveDevices: Number.isFinite(Number(exclusiveRaw)) ? Number(exclusiveRaw) : null,
+    multiStoreVisitors: Number.isFinite(Number(multiVisitorRaw)) ? Number(multiVisitorRaw) : null,
+    multiVisitPct: Number.isFinite(Number(multiPctRaw)) ? Number(multiPctRaw) : null,
+    totalPings: Number.isFinite(Number(pingsRaw)) ? Number(pingsRaw) : null,
+    latitude: Number.isFinite(Number(merged.latitude)) ? Number(merged.latitude) : null,
+    longitude: Number.isFinite(Number(merged.longitude)) ? Number(merged.longitude) : null,
+  };
+}
+
+/**
+ * Clone GeoJSON datasets non-destructively and attach real visitor / ping counts
+ * (from cannibalizationData or mobility_observations) to candidate_stores features
+ * for Kepler.gl hover tooltips without mutating source fixtures or inventing numbers.
+ */
+export function enrichKeplerStoreFeatures(
+  keplerDatasets,
+  cannibalizationData = null,
+  selectedStore = null
+) {
+  if (!keplerDatasets) {
+    return null;
+  }
+  const storeFeatures = keplerDatasets.stores?.features;
+  if (!Array.isArray(storeFeatures)) {
+    return keplerDatasets;
+  }
+
+  const cannibByStore = {};
+  if (Array.isArray(cannibalizationData)) {
+    for (const row of cannibalizationData) {
+      if (row?.store_id) {
+        cannibByStore[row.store_id] = row;
+      }
+    }
+  }
+
+  const mobilityByStore = {};
+  for (const feat of keplerDatasets.mobility_observations?.features ?? []) {
+    const sid = feat?.properties?.store_id;
+    if (sid) {
+      mobilityByStore[sid] = feat.properties;
+    }
+  }
+
+  return {
+    ...keplerDatasets,
+    stores: {
+      type: keplerDatasets.stores?.type || 'FeatureCollection',
+      features: storeFeatures.map((feat) => {
+        const props = feat?.properties ?? {};
+        const sid = props.store_id;
+        const cRow = sid ? cannibByStore[sid] : null;
+        const mRow = sid ? mobilityByStore[sid] : null;
+        const visitorCount = cRow?.distinct_devices_store ?? mRow?.distinct_devices_store ?? null;
+        const totalPings = cRow?.total_pings ?? mRow?.total_pings_store ?? null;
+        const focusStatus = !selectedStore
+          ? 'all'
+          : sid === selectedStore
+            ? 'focused'
+            : 'context';
+
+        const enrichedProps = {
+          ...props,
+          focus_status: focusStatus,
+          ...(visitorCount != null ? { distinct_devices_store: visitorCount } : {}),
+          ...(totalPings != null ? { total_pings_store: totalPings } : {}),
+        };
+
+        return {
+          ...feat,
+          properties: enrichedProps,
+        };
+      }),
+    },
+  };
+}
+
+/**
+ * Resolve origin and destination store names from canonical REST fields
+ * (`origin_store_name`, `destination_store_name`) with explicit fallback for
+ * legacy alias fields (`origin_name`, `destination_name`) or store IDs.
+ */
+export function getTransitionStoreNames(transition) {
+  if (!transition) {
+    return { originStoreName: '', destinationStoreName: '' };
+  }
+  return {
+    originStoreName:
+      transition.origin_store_name ??
+      transition.origin_name ??
+      transition.origin_store_id ??
+      '',
+    destinationStoreName:
+      transition.destination_store_name ??
+      transition.destination_name ??
+      transition.destination_store_id ??
+      '',
+  };
+}
+
+/**
+ * Extract valid physical overlap lens GeoJSON features, optionally filtered by
+ * selected store ID. Supports canonical (`store_a`, `store_b`) properties and
+ * explicit fallback (`store_id_a`, `store_id_b`).
+ */
+export function getVisibleOverlapLenses(keplerDatasets, selectedStore = null) {
+  const features = keplerDatasets?.overlap_lens?.features ?? [];
+  return features.filter((feature) => {
+    const props = feature?.properties ?? {};
+    const area = props.lens_intersection_area_m2 ?? 0;
+    const ring = feature?.geometry?.coordinates?.[0];
+    if (area <= 0 || !Array.isArray(ring) || ring.length < 3) {
+      return false;
+    }
+    if (!selectedStore) {
+      return true;
+    }
+    const storeA = props.store_a ?? props.store_id_a;
+    const storeB = props.store_b ?? props.store_id_b;
+    return storeA === selectedStore || storeB === selectedStore;
+  });
+}
+
+/**
+ * Filter all 5 backend GeoJSON layers cleanly by selected store ID while preserving
+ * feature IDs, properties, and FeatureCollection structure. When selectedStore is
+ * null/falsy, returns all original features intact.
+ */
+export function filterKeplerDatasetsByStore(
+  keplerDatasets,
+  selectedStore = null,
+  options = {}
+) {
+  if (!keplerDatasets) {
+    return null;
+  }
+  if (!selectedStore) {
+    return keplerDatasets;
+  }
+
+  const preserveStoreContext = Boolean(options?.preserveStoreContext);
+  const filterFeatures = (fc, predicate) => ({
+    type: fc?.type || 'FeatureCollection',
+    features: (fc?.features ?? []).filter(predicate),
+  });
+
+  return {
+    stores: preserveStoreContext
+      ? {
+          type: keplerDatasets.stores?.type || 'FeatureCollection',
+          features: keplerDatasets.stores?.features ?? [],
+        }
+      : filterFeatures(
+          keplerDatasets.stores,
+          (f) => f?.properties?.store_id === selectedStore
+        ),
+    catchments: filterFeatures(
+      keplerDatasets.catchments,
+      (f) => f?.properties?.store_id === selectedStore
+    ),
+    overlap_lens: filterFeatures(keplerDatasets.overlap_lens, (f) => {
+      const storeA = f?.properties?.store_a ?? f?.properties?.store_id_a;
+      const storeB = f?.properties?.store_b ?? f?.properties?.store_id_b;
+      return storeA === selectedStore || storeB === selectedStore;
+    }),
+    transitions: filterFeatures(keplerDatasets.transitions, (f) => {
+      const orig = f?.properties?.origin_store_id ?? f?.properties?.origin_id;
+      const dest = f?.properties?.destination_store_id ?? f?.properties?.destination_id;
+      return orig === selectedStore || dest === selectedStore;
+    }),
+    mobility_observations: filterFeatures(
+      keplerDatasets.mobility_observations,
+      (f) => f?.properties?.store_id === selectedStore
+    ),
+  };
+}
+
+/**
+ * Build processed Kepler.gl dataset entries for all 5 layers, preserving field
+ * definitions even when a store filter yields 0 features.
+ */
+export function buildKeplerDatasetEntries(
+  keplerDatasets,
+  selectedStore,
+  processGeojsonFn,
+  options = {}
+) {
+  if (!keplerDatasets || typeof processGeojsonFn !== 'function') {
+    return [];
+  }
+  const filtered = filterKeplerDatasetsByStore(
+    keplerDatasets,
+    selectedStore,
+    options
+  );
+  const layerOrder = [
+    'stores',
+    'catchments',
+    'overlap_lens',
+    'transitions',
+    'mobility_observations',
+  ];
+
+  return layerOrder
+    .filter((key) => keplerDatasets[key]?.features?.length)
+    .map((key) => {
+      const baseFc = keplerDatasets[key];
+      const targetFc = filtered[key];
+      let processedData;
+      if (targetFc?.features?.length) {
+        processedData = processGeojsonFn(targetFc);
+      } else {
+        const schemaTemplate = processGeojsonFn(baseFc);
+        processedData = { fields: schemaTemplate?.fields ?? [], rows: [] };
+      }
+      return {
+        key,
+        info: {
+          id: GEOPULSE_DATASET_META[key].id,
+          label: GEOPULSE_DATASET_META[key].label,
+        },
+        data: processedData,
+      };
+    });
+}
+
+/**
+ * Describe current Kepler basemap loading / fallback status honestly for the toolbar.
+ */
+export function getBasemapDisplayStatus(mapStyle) {
+  if (!mapStyle) {
+    return { mode: 'initializing', label: 'Basemap: Initializing...' };
+  }
+  if (mapStyle.styleType === GEOPULSE_BASEMAP_FALLBACK_ID) {
+    return { mode: 'fallback', label: 'Basemap: Offline Fallback (no_map)' };
+  }
+  if (mapStyle.styleType === GEOPULSE_BASEMAP_STYLE_ID) {
+    if (mapStyle.isLoading?.[GEOPULSE_BASEMAP_STYLE_ID]) {
+      return { mode: 'loading', label: 'Basemap: Loading Carto DarkMatter...' };
+    }
+    if (mapStyle.bottomMapStyle) {
+      return { mode: 'carto', label: 'Basemap: Carto DarkMatter (No Token)' };
+    }
+    return { mode: 'carto-pending', label: 'Basemap: Carto DarkMatter (Style Pending)' };
+  }
+  return { mode: 'custom', label: `Basemap: ${mapStyle.styleType}` };
+}
+
+/**
+ * Build canonical Kepler.gl v1 configuration with token-free Carto DarkMatter basemap
+ * and explicit layers for all 5 GeoPulse datasets.
+ */
+export function buildKeplerMapConfig({
+  layerVisibility = DEFAULT_LAYER_VISIBILITY,
+  styleType = GEOPULSE_BASEMAP_STYLE_ID,
+  latitude = 12.979,
+  longitude = 77.640,
+  zoom = 13.4,
+  includeVisitorTooltip = true,
+} = {}) {
+  const vis = { ...DEFAULT_LAYER_VISIBILITY, ...layerVisibility };
+
+  const storeTooltipFields = [
+    { name: 'store_name', format: null },
+    { name: 'store_id', format: null },
+    ...(includeVisitorTooltip
+      ? [
+          { name: 'distinct_devices_store', format: null },
+          { name: 'total_pings_store', format: null },
+        ]
+      : []),
+    { name: 'catchment_radius_m', format: null },
+    { name: 'location_type', format: null },
+  ];
+
+  return {
+    version: 'v1',
+    config: {
+      visState: {
+        filters: [],
+        interactionConfig: {
+          tooltip: {
+            enabled: true,
+            fieldsToShow: {
+              [GEOPULSE_DATASET_META.stores.id]: storeTooltipFields,
+              [GEOPULSE_DATASET_META.catchments.id]: [
+                { name: 'store_name', format: null },
+                { name: 'store_id', format: null },
+                { name: 'catchment_radius_m', format: null },
+                { name: 'geometry_type', format: null },
+              ],
+              [GEOPULSE_DATASET_META.overlap_lens.id]: [
+                { name: 'pair_id', format: null },
+                { name: 'lens_intersection_area_m2', format: null },
+                { name: 'geometric_overlap_ratio', format: null },
+                { name: 'shared_unique_devices', format: null },
+                { name: 'total_shared_lens_pings', format: null },
+              ],
+              [GEOPULSE_DATASET_META.transitions.id]: [
+                { name: 'origin_store_name', format: null },
+                { name: 'destination_store_name', format: null },
+                { name: 'total_transitions', format: null },
+                { name: 'pctr_60m', format: null },
+                { name: 'median_transit_minutes', format: null },
+                { name: 'mean_transit_speed_mps', format: null },
+              ],
+              [GEOPULSE_DATASET_META.mobility_observations.id]: [
+                { name: 'store_name', format: null },
+                { name: 'store_id', format: null },
+                { name: 'distinct_devices_store', format: null },
+                { name: 'total_pings_store', format: null },
+              ],
+            },
+          },
+        },
+        // Store markers + permanent text labels stay first in layerOrder (topmost in deck.gl)
+        layers: [
+          {
+            id: GEOPULSE_LAYER_IDS.stores,
+            type: 'point',
+            config: {
+              dataId: GEOPULSE_DATASET_META.stores.id,
+              label: GEOPULSE_DATASET_META.stores.label,
+              color: [220, 38, 38],
+              columnMode: 'geojson',
+              columns: { geojson: '_geojson' },
+              isVisible: true,
+              visConfig: {
+                radius: 13,
+                fixedRadius: false,
+                opacity: 0.98,
+                outline: true,
+                thickness: 2.5,
+                strokeColor: [255, 255, 255],
+                filled: true,
+                allowHover: true,
+              },
+              textLabel: [
+                {
+                  field: { name: 'store_id', type: 'string' },
+                  color: [248, 250, 252],
+                  size: 13,
+                  offset: [0, 0],
+                  anchor: 'middle',
+                  alignment: 'top',
+                  outlineWidth: 2,
+                  outlineColor: [15, 23, 42, 255],
+                  background: true,
+                  backgroundColor: [15, 23, 42, 235],
+                },
+                {
+                  field: { name: 'store_name', type: 'string' },
+                  color: [226, 232, 240],
+                  size: 11,
+                  offset: [0, 0],
+                  anchor: 'middle',
+                  alignment: 'bottom',
+                  outlineWidth: 2,
+                  outlineColor: [15, 23, 42, 255],
+                  background: true,
+                  backgroundColor: [15, 23, 42, 220],
+                },
+              ],
+            },
+          },
+          {
+            id: GEOPULSE_LAYER_IDS.mobility_observations,
+            type: 'geojson',
+            config: {
+              dataId: GEOPULSE_DATASET_META.mobility_observations.id,
+              label: GEOPULSE_DATASET_META.mobility_observations.label,
+              color: [168, 85, 247],
+              columns: { geojson: '_geojson' },
+              isVisible: true,
+              visConfig: {
+                radius: 18,
+                opacity: 0.45,
+                strokeOpacity: 0.9,
+                thickness: 2,
+                strokeColor: [192, 132, 252],
+                filled: true,
+                stroked: true,
+              },
+            },
+          },
+          {
+            id: GEOPULSE_LAYER_IDS.transitions,
+            type: 'geojson',
+            config: {
+              dataId: GEOPULSE_DATASET_META.transitions.id,
+              label: GEOPULSE_DATASET_META.transitions.label,
+              color: [245, 158, 11],
+              columns: { geojson: '_geojson' },
+              isVisible: Boolean(vis.transitions),
+              visConfig: {
+                opacity: 0.78,
+                thickness: 3,
+                strokeColor: [245, 158, 11],
+                stroked: true,
+              },
+            },
+          },
+          {
+            id: GEOPULSE_LAYER_IDS.overlap_lens,
+            type: 'geojson',
+            config: {
+              dataId: GEOPULSE_DATASET_META.overlap_lens.id,
+              label: GEOPULSE_DATASET_META.overlap_lens.label,
+              color: [16, 185, 129],
+              columns: { geojson: '_geojson' },
+              isVisible: Boolean(vis.overlapLens),
+              visConfig: {
+                opacity: 0.45,
+                strokeOpacity: 0.95,
+                thickness: 2.5,
+                strokeColor: [52, 211, 153],
+                filled: true,
+                stroked: true,
+              },
+            },
+          },
+          {
+            id: GEOPULSE_LAYER_IDS.catchments,
+            type: 'geojson',
+            config: {
+              dataId: GEOPULSE_DATASET_META.catchments.id,
+              label: GEOPULSE_DATASET_META.catchments.label,
+              color: [59, 130, 246],
+              columns: { geojson: '_geojson' },
+              isVisible: Boolean(vis.catchments),
+              visConfig: {
+                opacity: 0.22,
+                strokeOpacity: 0.85,
+                thickness: 2,
+                strokeColor: [37, 99, 235],
+                filled: true,
+                stroked: true,
+              },
+            },
+          },
+        ],
+      },
+      mapState: {
+        bearing: 0,
+        dragRotate: false,
+        latitude,
+        longitude,
+        pitch: 15,
+        zoom,
+        isSplit: false,
+      },
+      mapStyle: {
+        styleType,
+        topLayerGroups: {},
+        visibleLayerGroups: {
+          label: true,
+          road: true,
+          border: false,
+          building: true,
+          water: true,
+          land: true,
+          '3d building': false,
+        },
+      },
+    },
+  };
+}
+
+/**
+ * Compute minimal Kepler.gl layer visibility updates from FilterBar toggles.
+ */
+export function getLayerVisibilityUpdates(visLayers, layerVisibility) {
+  if (!Array.isArray(visLayers) || !layerVisibility) {
+    return [];
+  }
+  const updates = [];
+  for (const [filterKey, layerId] of Object.entries(GEOPULSE_FILTER_TO_LAYER_ID)) {
+    const desired = Boolean(layerVisibility[filterKey]);
+    const layer = visLayers.find((l) => l.id === layerId);
+    if (layer && Boolean(layer.config?.isVisible) !== desired) {
+      updates.push({ layer, isVisible: desired });
+    }
+  }
+  return updates;
+}
+
+/**
+ * Compute responsive map dimensions from a container bounding rect, clamping minimums
+ * to prevent zero-size initialization and suppressing < 2px jitter to avoid resize loops.
+ */
+export function computeResponsiveMapSize(
+  rect,
+  previousSize = { width: 960, height: 540 }
+) {
+  const prevWidth = previousSize?.width || 960;
+  const prevHeight = previousSize?.height || 540;
+  if (!rect || typeof rect.width !== 'number' || rect.width <= 0) {
+    return { width: prevWidth, height: prevHeight };
+  }
+
+  const nextWidth = Math.max(320, Math.round(rect.width));
+  const rawHeight =
+    typeof rect.height === 'number' && rect.height >= 400
+      ? Math.round(rect.height)
+      : Math.max(420, Math.min(620, Math.round(nextWidth * 0.56)));
+
+  if (
+    Math.abs(nextWidth - prevWidth) < 2 &&
+    Math.abs(rawHeight - prevHeight) < 2
+  ) {
+    return { width: prevWidth, height: prevHeight };
+  }
+
+  return { width: nextWidth, height: rawHeight };
+}
