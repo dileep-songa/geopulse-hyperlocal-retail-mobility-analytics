@@ -18,13 +18,16 @@ class Settings(BaseSettings):
     DATA_SOURCE_MODE: Literal["mock", "snowflake"] = "mock"
 
     # Snowflake Connection Parameters (server-side only, populated via environment)
+    # Example account identifier format: <org_name>-<account_name> or <account_locator>.<cloud_region>.aws
     SNOWFLAKE_ACCOUNT: Optional[str] = None
     SNOWFLAKE_USER: Optional[str] = None
     SNOWFLAKE_PASSWORD: Optional[str] = None
-    SNOWFLAKE_ROLE: str = "ACCOUNTADMIN"
+    SNOWFLAKE_AUTHENTICATOR: str = "OAUTH_AUTHORIZATION_CODE"
+    SNOWFLAKE_ROLE: Optional[str] = "GEOPULSE_READ_ONLY"
     SNOWFLAKE_WAREHOUSE: str = "COMPUTE_WH"
     SNOWFLAKE_DATABASE: str = "GEOPULSE_DB"
     SNOWFLAKE_SCHEMA: str = "ANALYTICS"
+    SNOWFLAKE_CONNECTION_TIMEOUT: int = 30
 
     # Local data paths for mock layer
     DATA_DIR: str = "data"

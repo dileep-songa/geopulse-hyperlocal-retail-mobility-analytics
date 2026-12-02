@@ -321,13 +321,28 @@ class TestIntegrationWith10KDatasetAndSedonaParity(unittest.TestCase):
         # Exact 32-gon intersection area
         self.assertEqual(ab["lens_intersection_area_m2"], Decimal("29518.22"))
         self.assertEqual(ab["geometric_overlap_ratio"], Decimal("0.0193"))
+        self.assertEqual(ab["shared_unique_devices"], 56)
         self.assertEqual(ab["total_shared_lens_pings"], 60)
+        self.assertEqual(ab["mean_hourly_shared_devices"], Decimal("4.33"))
+        self.assertEqual(ab["peak_hourly_shared_devices"], 9)
 
-        # Disjoint pairs have exact 0.0000 GOR
+        # Disjoint pairs have exact 0.0000 GOR but still capture same-hour shared active devices
         ac = next(r for r in overlap_rows if r["store_id_a"] == "STORE_A" and r["store_id_b"] == "STORE_C")
         self.assertEqual(ac["lens_intersection_area_m2"], Decimal("0.00"))
         self.assertEqual(ac["geometric_overlap_ratio"], Decimal("0.0000"))
+        self.assertEqual(ac["shared_unique_devices"], 17)
         self.assertEqual(ac["total_shared_lens_pings"], 0)
+        self.assertEqual(ac["mean_hourly_shared_devices"], Decimal("1.43"))
+        self.assertEqual(ac["peak_hourly_shared_devices"], 3)
+
+        # Verify hourly overlap grid preserves NULL diurnal shares on zero-ping pairs
+        hourly_rows = engine.compute_fct_pairwise_hourly_overlap(pings)
+        self.assertEqual(len(hourly_rows), 84)
+        self.assertEqual(sum(1 for r in hourly_rows if r["hourly_diurnal_share"] is None), 42)
+        self.assertEqual(
+            max(r["shared_device_count"] for r in hourly_rows if r["store_id_a"] == "STORE_A" and r["store_id_b"] == "STORE_B"),
+            9,
+        )
 
     def test_exact_194_transitions_and_directed_pair_distribution(self):
         stores_path = "data/reference/synthetic_store_locations.csv"

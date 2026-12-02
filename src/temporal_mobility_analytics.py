@@ -33,6 +33,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import math
 import os
 from pathlib import Path
+import statistics
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from zoneinfo import ZoneInfo
 
@@ -691,14 +692,20 @@ class TemporalMobilityEngine:
         pings: Sequence[MobilityPing],
     ) -> List[Dict[str, Any]]:
         """Compute fct_store_pairwise_overlap table (6 symmetric pairs) with exact 32-gon polygon intersection."""
-        # Build device catchment sets
+        # Build device catchment sets and per-operating-hour store device sets
         store_devices: Dict[str, Set[str]] = {s_id: set() for s_id in self.sorted_store_ids}
         store_pings: Dict[str, int] = {s_id: 0 for s_id in self.sorted_store_ids}
+        hourly_store_devices: Dict[str, Dict[int, Set[str]]] = {
+            s_id: {h: set() for h in OPERATING_HOURS} for s_id in self.sorted_store_ids
+        }
 
         for p in pings:
+            h = p.local_timestamp.hour
             for s_id in p.intersecting_stores:
                 store_devices[s_id].add(p.device_id)
                 store_pings[s_id] += 1
+                if h in OPERATING_HOURS:
+                    hourly_store_devices[s_id][h].add(p.device_id)
 
         rows: List[Dict[str, Any]] = []
 
@@ -728,22 +735,27 @@ class TemporalMobilityEngine:
             # Total shared lens pings (pings located inside both catchments)
             shared_lens_pings = sum(1 for p in pings if a in p.intersecting_stores and b in p.intersecting_stores)
 
-            # Hourly shared devices across 14 operating hours
-            hourly_shared: Dict[int, Set[str]] = {h: set() for h in OPERATING_HOURS}
-            for p in pings:
-                h = p.local_timestamp.hour
-                if h in hourly_shared and a in p.intersecting_stores and b in p.intersecting_stores:
-                    hourly_shared[h].add(p.device_id)
-
-            hourly_counts = [len(dev_set) for dev_set in hourly_shared.values()]
-            mean_hourly_shared = sum(hourly_counts) / len(hourly_counts) if hourly_counts else 0.0
-            peak_hourly_shared = max(hourly_counts) if hourly_counts else 0
+            # Same-hour shared devices across active operating hours (08:00 - 21:59 IST)
+            active_hourly_shared_counts = [
+                len(hourly_store_devices[a][h] & hourly_store_devices[b][h])
+                for h in OPERATING_HOURS
+                if (hourly_store_devices[a][h] & hourly_store_devices[b][h])
+            ]
+            mean_hourly_shared = (
+                sum(active_hourly_shared_counts) / len(active_hourly_shared_counts)
+                if active_hourly_shared_counts else 0.0
+            )
+            peak_hourly_shared = max(active_hourly_shared_counts) if active_hourly_shared_counts else 0
 
             rows.append({
                 "store_id_a": a,
                 "store_id_b": b,
                 "lens_intersection_area_m2": round_decimal(inter_area, 2),
                 "geometric_overlap_ratio": round_decimal(gor, 4),
+                "unique_devices_store_a": len(devs_a),
+                "unique_devices_store_b": len(devs_b),
+                "shared_unique_devices": len(shared_devs),
+                "union_unique_devices": len(union_devs),
                 "device_jaccard_index": round_decimal(dji, 4),
                 "overlap_coefficient": round_decimal(doc, 4),
                 "total_shared_lens_pings": shared_lens_pings,
@@ -758,18 +770,35 @@ class TemporalMobilityEngine:
         pings: Sequence[MobilityPing],
     ) -> List[Dict[str, Any]]:
         """Compute fct_store_pairwise_hourly_overlap table (6 pairs x 14 operating hours = 84 rows)."""
+        hourly_store_devices: Dict[str, Dict[int, Set[str]]] = {
+            s_id: {h: set() for h in OPERATING_HOURS} for s_id in self.sorted_store_ids
+        }
+        for p in pings:
+            h = p.local_timestamp.hour
+            if h in OPERATING_HOURS:
+                for s_id in p.intersecting_stores:
+                    hourly_store_devices[s_id][h].add(p.device_id)
+
         rows: List[Dict[str, Any]] = []
 
         for a, b in self.unordered_pairs:
-            # Pre-filter pings in both catchments
-            pair_pings = [p for p in pings if a in p.intersecting_stores and b in p.intersecting_stores]
+            # Operating-hour lens pings inside both catchments
+            pair_pings = [
+                p for p in pings
+                if p.local_timestamp.hour in OPERATING_HOURS
+                and a in p.intersecting_stores
+                and b in p.intersecting_stores
+            ]
             total_pair_pings = len(pair_pings)
 
             for h in OPERATING_HOURS:
                 h_pings = [p for p in pair_pings if p.local_timestamp.hour == h]
-                h_devs = len({p.device_id for p in h_pings})
+                h_devs = len(hourly_store_devices[a][h] & hourly_store_devices[b][h])
                 h_ping_count = len(h_pings)
-                diurnal_share = h_ping_count / total_pair_pings if total_pair_pings > 0 else 0.0
+                diurnal_share = (
+                    round_decimal(h_ping_count / total_pair_pings, 4)
+                    if total_pair_pings > 0 else None
+                )
 
                 rows.append({
                     "store_id_a": a,
@@ -777,7 +806,7 @@ class TemporalMobilityEngine:
                     "hour_of_day": h,
                     "shared_device_count": h_devs,
                     "shared_ping_volume": h_ping_count,
-                    "hourly_diurnal_share": round_decimal(diurnal_share, 4),
+                    "hourly_diurnal_share": diurnal_share,
                 })
 
         return rows
@@ -817,7 +846,7 @@ class TemporalMobilityEngine:
             durations = [t.duration_minutes for t in transitions]
             speeds = [t.transit_speed_mps for t in transitions]
 
-            median_dur = round_decimal(float(sorted(durations)[len(durations) // 2]), 2) if durations else None
+            median_dur = round_decimal(float(statistics.median(durations)), 2) if durations else None
             mean_speed = round_decimal(sum(speeds) / len(speeds), 2) if speeds else None
 
             rows.append({

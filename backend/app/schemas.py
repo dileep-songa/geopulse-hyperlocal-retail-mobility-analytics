@@ -24,10 +24,10 @@ class CannibalizationKPISchema(BaseModel):
     distinct_devices_observed_in_any_store: int = Field(..., examples=[350])
     distinct_devices_visiting_single_store: int = Field(..., examples=[216])
     distinct_devices_visiting_2_or_more_stores: int = Field(..., examples=[134])
-    multi_store_device_percentage: float = Field(..., examples=[38.29])
-    single_store_device_percentage: float = Field(..., examples=[61.71])
-    observation_window_start_ist: Optional[str] = Field(default="2026-11-16 13:30:07")
-    observation_window_end_ist: Optional[str] = Field(default="2026-11-17 12:22:00")
+    multi_store_device_percentage: Optional[float] = Field(default=None, examples=[38.29])
+    single_store_device_percentage: Optional[float] = Field(default=None, examples=[61.71])
+    observation_window_start_ist: Optional[str] = Field(default="2026-11-16 08:00:07.600")
+    observation_window_end_ist: Optional[str] = Field(default="2026-11-17 06:52:00.701")
     observation_timezone: str = Field(default="Asia/Kolkata")
     data_provenance: str = Field(default="geopulse_synthetic_v1")
     analytical_caveat: str = Field(
@@ -42,10 +42,10 @@ class StoreCannibalizationSchema(BaseModel):
     distinct_devices_store: int
     exclusive_devices_store: int
     multi_store_devices_store: int
-    store_multi_visit_percentage: float
+    store_multi_visit_percentage: Optional[float] = None
     distinct_devices_observed_in_any_store: int
     distinct_devices_visiting_2_or_more_stores: int
-    network_multi_store_device_percentage: float
+    network_multi_store_device_percentage: Optional[float] = None
     observation_window_start_ist: Optional[str] = None
     observation_window_end_ist: Optional[str] = None
     observation_timezone: str = "Asia/Kolkata"
@@ -62,15 +62,15 @@ class PairwiseOverlapSchema(BaseModel):
     store_name_b: str
     lens_intersection_area_m2: float
     union_polygon_area_m2: float
-    geometric_overlap_ratio: float
+    geometric_overlap_ratio: Optional[float] = None
     unique_devices_store_a: int
     unique_devices_store_b: int
     shared_unique_devices: int
     union_unique_devices: int
-    device_jaccard_index: float
-    overlap_coefficient: float
+    device_jaccard_index: Optional[float] = None
+    overlap_coefficient: Optional[float] = None
     total_shared_lens_pings: int
-    mean_hourly_shared_devices: float
+    mean_hourly_shared_devices: Optional[float] = None
     peak_hourly_shared_devices: int
     pctr_15m_a_to_b: Optional[float] = None
     pctr_30m_a_to_b: Optional[float] = None
@@ -90,12 +90,11 @@ class CrossCatchmentTransitionSchema(BaseModel):
     unique_transitioning_devices_15m: int
     unique_transitioning_devices_30m: int
     unique_transitioning_devices_60m: int
-    pctr_15m: float
-    pctr_30m: float
-    pctr_60m: float
-    mean_duration_minutes: float
-    median_duration_minutes: float
-    mean_transit_speed_mps: float
+    pctr_15m: Optional[float] = None
+    pctr_30m: Optional[float] = None
+    pctr_60m: Optional[float] = None
+    median_transit_minutes: Optional[float] = None
+    mean_transit_speed_mps: Optional[float] = None
 
 
 class HourlyStoreActivitySchema(BaseModel):
@@ -112,8 +111,9 @@ class KeplerDatasetsResponse(BaseModel):
     type: str = "FeatureCollection"
     stores: Dict[str, Any]
     catchments: Dict[str, Any]
+    overlap_lens: Dict[str, Any]
     transitions: Dict[str, Any]
-    activity_points: Dict[str, Any]
+    mobility_observations: Dict[str, Any]
 
 
 class HealthResponse(BaseModel):
@@ -121,4 +121,7 @@ class HealthResponse(BaseModel):
     service: str
     version: str
     data_source_mode: str
+    connection_status: str = "mock"
+    snowflake_connected: bool = False
+    detail: Optional[str] = None
     timestamp: datetime

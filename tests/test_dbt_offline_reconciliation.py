@@ -248,8 +248,15 @@ class TestDbtOfflineReconciliation(unittest.TestCase):
 
             # GOR parity
             self.assertAlmostEqual(float(row_dict["geometric_overlap_ratio"]), float(py_row["geometric_overlap_ratio"]), places=4)
-            # Shared pings parity
+            # Unique, shared, and union device count parity
+            self.assertEqual(row_dict["unique_devices_store_a"], py_row["unique_devices_store_a"])
+            self.assertEqual(row_dict["unique_devices_store_b"], py_row["unique_devices_store_b"])
+            self.assertEqual(row_dict["shared_unique_devices"], py_row["shared_unique_devices"])
+            self.assertEqual(row_dict["union_unique_devices"], py_row["union_unique_devices"])
+            # Shared pings & hourly active-device parity
             self.assertEqual(row_dict["total_shared_lens_pings"], py_row["total_shared_lens_pings"])
+            self.assertAlmostEqual(float(row_dict["mean_hourly_shared_devices"]), float(py_row["mean_hourly_shared_devices"]), places=2)
+            self.assertEqual(row_dict["peak_hourly_shared_devices"], py_row["peak_hourly_shared_devices"])
             # DJI parity
             self.assertAlmostEqual(float(row_dict["device_jaccard_index"]), float(py_row["device_jaccard_index"]), places=4)
             # DOC parity
@@ -272,11 +279,23 @@ class TestDbtOfflineReconciliation(unittest.TestCase):
         py_map = {(r["store_id_a"], r["store_id_b"], r["hour_of_day"]): r for r in self.py_hourly}
         cols = [desc[0] for desc in self.con.description]
 
+        null_share_count = 0
         for r in rows:
             row_dict = dict(zip(cols, r))
             key = (row_dict["store_id_a"], row_dict["store_id_b"], row_dict["hour_of_day"])
             py_row = py_map[key]
             self.assertEqual(row_dict["shared_ping_volume"], py_row["shared_ping_volume"])
+            self.assertEqual(row_dict["shared_device_count"], py_row["shared_device_count"])
+            if row_dict["hourly_diurnal_share"] is None:
+                self.assertIsNone(py_row["hourly_diurnal_share"])
+                null_share_count += 1
+            else:
+                self.assertAlmostEqual(
+                    float(row_dict["hourly_diurnal_share"]),
+                    float(py_row["hourly_diurnal_share"]),
+                    places=4,
+                )
+        self.assertEqual(null_share_count, 42)
 
     def test_reconciliation_model_5_fct_store_cross_catchment_transitions(self):
         """Verify fct_store_cross_catchment_transitions 12 directed pairs and PCTR distinct device logic."""
@@ -313,6 +332,10 @@ class TestDbtOfflineReconciliation(unittest.TestCase):
                 self.assertAlmostEqual(float(row_dict["pctr_60m"]), float(py_row["pctr_60m"]), places=4)
                 self.assertLessEqual(float(row_dict["pctr_60m"]), 1.0000)
                 self.assertGreaterEqual(float(row_dict["pctr_60m"]), 0.0000)
+
+            # Median transit duration & mean transit speed parity (within 0.02 from SQL NUMBER(6,2) intermediate rounding)
+            self.assertAlmostEqual(float(row_dict["median_transit_minutes"]), float(py_row["median_transit_minutes"]), delta=0.02)
+            self.assertAlmostEqual(float(row_dict["mean_transit_speed_mps"]), float(py_row["mean_transit_speed_mps"]), delta=0.02)
 
     def test_reconciliation_model_6_fct_store_temporal_opportunity(self):
         """Verify fct_store_temporal_opportunity PHI and LAHS parity."""

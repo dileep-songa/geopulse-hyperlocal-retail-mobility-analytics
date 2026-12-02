@@ -11,6 +11,7 @@ import json
 import math
 import os
 from pathlib import Path
+import threading
 from typing import Any, Dict, List, Optional
 
 from backend.app.config import settings
@@ -37,6 +38,58 @@ class DatabaseConnectionError(DataAccessError):
 class TableNotFoundError(DataAccessError):
     """Raised when an analytical mart or source relation is missing."""
     pass
+
+
+# UTM Zone 43N / WGS84 Constants for exact inverse projection
+WGS84_A = 6378137.0
+WGS84_F = 1.0 / 298.257223563
+WGS84_E2 = WGS84_F * (2.0 - WGS84_F)
+WGS84_E_PRIME_SQ = WGS84_E2 / (1.0 - WGS84_E2)
+UTM_K0 = 0.9996
+UTM_FALSE_EASTING = 500000.0
+UTM_FALSE_NORTHING = 0.0
+UTM_ZONE_43_CENTRAL_MERIDIAN = 75.0
+
+
+def utm43n_to_wgs84(easting: float, northing: float) -> tuple[float, float]:
+    """Inverse transverse Mercator projection from UTM Zone 43N (EPSG:32643) to WGS84 (EPSG:4326)."""
+    x = easting - UTM_FALSE_EASTING
+    y = northing - UTM_FALSE_NORTHING
+
+    e1 = (1.0 - math.sqrt(1.0 - WGS84_E2)) / (1.0 + math.sqrt(1.0 - WGS84_E2))
+    M = y / UTM_K0
+    mu = M / (WGS84_A * (1.0 - WGS84_E2 / 4.0 - 3.0 * WGS84_E2 * WGS84_E2 / 64.0 - 5.0 * (WGS84_E2 ** 3) / 256.0))
+
+    phi1_rad = (
+        mu
+        + (3.0 * e1 / 2.0 - 27.0 * (e1 ** 3) / 32.0) * math.sin(2.0 * mu)
+        + (21.0 * (e1 ** 2) / 16.0 - 55.0 * (e1 ** 4) / 32.0) * math.sin(4.0 * mu)
+        + (151.0 * (e1 ** 3) / 96.0) * math.sin(6.0 * mu)
+        + (1097.0 * (e1 ** 4) / 512.0) * math.sin(8.0 * mu)
+    )
+
+    sin_phi1 = math.sin(phi1_rad)
+    cos_phi1 = math.cos(phi1_rad)
+    tan_phi1 = math.tan(phi1_rad)
+
+    N1 = WGS84_A / math.sqrt(1.0 - WGS84_E2 * sin_phi1 * sin_phi1)
+    T1 = tan_phi1 * tan_phi1
+    C1 = WGS84_E_PRIME_SQ * cos_phi1 * cos_phi1
+    R1 = WGS84_A * (1.0 - WGS84_E2) / ((1.0 - WGS84_E2 * sin_phi1 * sin_phi1) ** 1.5)
+    D = x / (N1 * UTM_K0)
+
+    lat_rad = phi1_rad - (N1 * tan_phi1 / R1) * (
+        (D ** 2) / 2.0
+        - (5.0 + 3.0 * T1 + 10.0 * C1 - 4.0 * C1 * C1 - 9.0 * WGS84_E_PRIME_SQ) * (D ** 4) / 24.0
+        + (61.0 + 90.0 * T1 + 298.0 * C1 + 45.0 * T1 * T1 - 252.0 * WGS84_E_PRIME_SQ - 3.0 * C1 * C1) * (D ** 6) / 720.0
+    )
+    lon_rad = math.radians(UTM_ZONE_43_CENTRAL_MERIDIAN) + (
+        D
+        - (1.0 + 2.0 * T1 + C1) * (D ** 3) / 6.0
+        + (5.0 - 2.0 * C1 + 28.0 * T1 - 3.0 * C1 * C1 + 8.0 * WGS84_E_PRIME_SQ + 24.0 * T1 * T1) * (D ** 5) / 120.0
+    ) / cos_phi1
+
+    return math.degrees(lon_rad), math.degrees(lat_rad)
 
 
 STORE_COLORS = {
@@ -95,6 +148,211 @@ class DataAccessLayer(ABC):
         """Fetch Kepler.gl formatted GeoJSON feature layers."""
         pass
 
+    @staticmethod
+    def _build_kepler_datasets_payload(
+        all_stores: List[StoreLocationSchema],
+        transitions: List[CrossCatchmentTransitionSchema],
+        overlaps: List[PairwiseOverlapSchema],
+        hourly_activity: List[HourlyStoreActivitySchema],
+        store_id: Optional[str] = None,
+        store_feature_prefix: str = "store",
+        catchment_feature_prefix: str = "catchment",
+        polygon_overrides: Optional[Dict[str, List[tuple[float, float]]]] = None,
+    ) -> Dict[str, Any]:
+        """Build consistent Kepler.gl GeoJSON feature layers for mock and Snowflake modes."""
+        from src.temporal_mobility_analytics import (
+            compute_convex_polygon_intersection,
+            generate_regular_32gon_vertices,
+            wgs84_to_utm43n,
+        )
+
+        all_stores_dict = {s.store_id: s for s in all_stores}
+        stores_list = [s for s in all_stores if s.store_id == store_id] if store_id else all_stores
+
+        # 1. Candidate Store Point Features
+        stores_fc = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "id": f"{store_feature_prefix}_{s.store_id}",
+                    "geometry": {
+                        "type": "Point",
+                        "coordinates": [s.longitude, s.latitude],
+                    },
+                    "properties": {
+                        "store_id": s.store_id,
+                        "store_name": s.store_name,
+                        "catchment_radius_m": s.catchment_radius_m,
+                        "location_type": s.location_type,
+                        "data_provenance": s.data_provenance,
+                        "color": s.color,
+                    },
+                }
+                for s in stores_list
+            ],
+        }
+
+        # 2. 500m Store Catchment Buffers (Regular 32-gons in EPSG:32643 -> WGS84)
+        catchments_fc = {
+            "type": "FeatureCollection",
+            "features": [],
+        }
+        store_polygons: Dict[str, List[tuple[float, float]]] = {}
+        for s in all_stores_dict.values():
+            override_poly = polygon_overrides.get(s.store_id) if polygon_overrides else None
+            if override_poly:
+                poly_utm = override_poly
+            else:
+                e, n = wgs84_to_utm43n(s.longitude, s.latitude)
+                poly_utm = generate_regular_32gon_vertices(e, n, s.catchment_radius_m)
+            store_polygons[s.store_id] = poly_utm
+
+            if not store_id or s.store_id == store_id:
+                wgs84_ring = [
+                    [round(lon, 6), round(lat, 6)]
+                    for lon, lat in (utm43n_to_wgs84(pt_e, pt_n) for pt_e, pt_n in poly_utm)
+                ]
+                if wgs84_ring and wgs84_ring[0] != wgs84_ring[-1]:
+                    wgs84_ring.append(wgs84_ring[0])
+
+                catchments_fc["features"].append({
+                    "type": "Feature",
+                    "id": f"{catchment_feature_prefix}_{s.store_id}",
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [wgs84_ring],
+                    },
+                    "properties": {
+                        "store_id": s.store_id,
+                        "store_name": s.store_name,
+                        "catchment_radius_m": s.catchment_radius_m,
+                        "geometry_type": "regular_32_gon",
+                        "color": s.color,
+                    },
+                })
+
+        # 3. Directed Cross-Catchment Mobility Transitions
+        transitions_fc = {
+            "type": "FeatureCollection",
+            "features": [],
+        }
+        for t in transitions:
+            orig = all_stores_dict.get(t.origin_store_id)
+            dest = all_stores_dict.get(t.destination_store_id)
+            if orig and dest:
+                transitions_fc["features"].append({
+                    "type": "Feature",
+                    "id": f"trans_{t.origin_store_id}_{t.destination_store_id}",
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": [
+                            [orig.longitude, orig.latitude],
+                            [dest.longitude, dest.latitude],
+                        ],
+                    },
+                    "properties": {
+                        "pair": f"{t.origin_store_id} -> {t.destination_store_id}",
+                        "origin_store_id": t.origin_store_id,
+                        "destination_store_id": t.destination_store_id,
+                        "origin_store_name": t.origin_store_name,
+                        "destination_store_name": t.destination_store_name,
+                        "total_transitions": t.total_transitions,
+                        "pctr_60m": t.pctr_60m,
+                        "median_transit_minutes": t.median_transit_minutes,
+                        "mean_transit_speed_mps": t.mean_transit_speed_mps,
+                    },
+                })
+
+        # 4. Catchment Overlap Lens Features (EPSG:32643 Sutherland-Hodgman -> WGS84)
+        overlap_fc = {
+            "type": "FeatureCollection",
+            "features": [],
+        }
+        for p in overlaps:
+            if p.lens_intersection_area_m2 > 0:
+                poly_a = store_polygons.get(p.store_id_a)
+                poly_b = store_polygons.get(p.store_id_b)
+                if poly_a and poly_b:
+                    try:
+                        inter_vertices = compute_convex_polygon_intersection(poly_a, poly_b)
+                    except Exception:
+                        inter_vertices = []
+                    if inter_vertices:
+                        wgs84_coords = [
+                            [round(lon, 6), round(lat, 6)]
+                            for lon, lat in (utm43n_to_wgs84(e, n) for e, n in inter_vertices)
+                        ]
+                        if wgs84_coords and wgs84_coords[0] != wgs84_coords[-1]:
+                            wgs84_coords.append(wgs84_coords[0])
+
+                        overlap_fc["features"].append({
+                            "type": "Feature",
+                            "id": f"lens_{p.store_id_a}_{p.store_id_b}",
+                            "geometry": {
+                                "type": "Polygon",
+                                "coordinates": [wgs84_coords],
+                            },
+                            "properties": {
+                                "pair_id": f"{p.store_id_a} - {p.store_id_b}",
+                                "store_a": p.store_id_a,
+                                "store_b": p.store_id_b,
+                                "lens_intersection_area_m2": p.lens_intersection_area_m2,
+                                "geometric_overlap_ratio": p.geometric_overlap_ratio,
+                                "device_jaccard_index": p.device_jaccard_index,
+                                "device_overlap_coefficient": p.overlap_coefficient,
+                                "shared_unique_devices": p.shared_unique_devices,
+                                "total_shared_lens_pings": p.total_shared_lens_pings,
+                                "geometry_source": "EPSG:32643 Sutherland-Hodgman polygon clipping reprojected to WGS84",
+                            },
+                        })
+
+        # 5. Aggregated Mobility Footfall Observations
+        mobility_fc = {
+            "type": "FeatureCollection",
+            "features": [],
+        }
+        for h in hourly_activity:
+            s = all_stores_dict.get(h.store_id)
+            if s:
+                mobility_fc["features"].append({
+                    "type": "Feature",
+                    "id": f"obs_{h.store_id}_{h.calendar_date}_{h.hour_of_day}",
+                    "geometry": {
+                        "type": "Point",
+                        "coordinates": [s.longitude, s.latitude],
+                    },
+                    "properties": {
+                        "store_id": h.store_id,
+                        "store_name": h.store_name,
+                        "calendar_date": h.calendar_date,
+                        "hour_of_day": h.hour_of_day,
+                        "time_of_day": h.time_of_day,
+                        "distinct_devices": h.distinct_device_count,
+                        "ping_count": h.ping_count,
+                    },
+                })
+
+        return {
+            "stores": stores_fc,
+            "catchments": catchments_fc,
+            "overlap_lens": overlap_fc,
+            "transitions": transitions_fc,
+            "mobility_observations": mobility_fc,
+        }
+
+    def get_connection_status(self) -> Dict[str, Any]:
+        """Report non-blocking data source connection status."""
+        return {
+            "connection_status": "mock",
+            "snowflake_connected": False,
+            "detail": None,
+        }
+
+    def close(self) -> None:
+        """Release any held data-access resources."""
+        pass
+
 
 class MockDataAccessLayer(DataAccessLayer):
     """Local, offline data access layer using verified repository artifacts."""
@@ -150,8 +408,8 @@ class MockDataAccessLayer(DataAccessLayer):
             distinct_devices_visiting_2_or_more_stores=134,
             multi_store_device_percentage=38.29,
             single_store_device_percentage=61.71,
-            observation_window_start_ist="2026-11-16 13:30:07",
-            observation_window_end_ist="2026-11-17 12:22:00",
+            observation_window_start_ist="2026-11-16 08:00:07.600",
+            observation_window_end_ist="2026-11-17 06:52:00.701",
             observation_timezone="Asia/Kolkata",
             data_provenance="geopulse_synthetic_v1",
             analytical_caveat="Synthetic trajectory overlap; not indicative of commercial customer cannibalization or revenue loss",
@@ -170,8 +428,8 @@ class MockDataAccessLayer(DataAccessLayer):
                 distinct_devices_observed_in_any_store=350,
                 distinct_devices_visiting_2_or_more_stores=134,
                 network_multi_store_device_percentage=38.29,
-                observation_window_start_ist="2026-11-16 13:30:07",
-                observation_window_end_ist="2026-11-17 12:22:00",
+                observation_window_start_ist="2026-11-16 08:00:07.600",
+                observation_window_end_ist="2026-11-17 06:52:00.701",
             ),
             StoreCannibalizationSchema(
                 store_id="STORE_B",
@@ -184,8 +442,8 @@ class MockDataAccessLayer(DataAccessLayer):
                 distinct_devices_observed_in_any_store=350,
                 distinct_devices_visiting_2_or_more_stores=134,
                 network_multi_store_device_percentage=38.29,
-                observation_window_start_ist="2026-11-16 13:30:07",
-                observation_window_end_ist="2026-11-17 12:22:00",
+                observation_window_start_ist="2026-11-16 08:00:07.600",
+                observation_window_end_ist="2026-11-17 06:52:00.701",
             ),
             StoreCannibalizationSchema(
                 store_id="STORE_C",
@@ -198,8 +456,8 @@ class MockDataAccessLayer(DataAccessLayer):
                 distinct_devices_observed_in_any_store=350,
                 distinct_devices_visiting_2_or_more_stores=134,
                 network_multi_store_device_percentage=38.29,
-                observation_window_start_ist="2026-11-16 13:30:07",
-                observation_window_end_ist="2026-11-17 12:22:00",
+                observation_window_start_ist="2026-11-16 08:00:07.600",
+                observation_window_end_ist="2026-11-17 06:52:00.701",
             ),
             StoreCannibalizationSchema(
                 store_id="STORE_D",
@@ -212,8 +470,8 @@ class MockDataAccessLayer(DataAccessLayer):
                 distinct_devices_observed_in_any_store=350,
                 distinct_devices_visiting_2_or_more_stores=134,
                 network_multi_store_device_percentage=38.29,
-                observation_window_start_ist="2026-11-16 13:30:07",
-                observation_window_end_ist="2026-11-17 12:22:00",
+                observation_window_start_ist="2026-11-16 08:00:07.600",
+                observation_window_end_ist="2026-11-17 06:52:00.701",
             ),
         ]
         if isinstance(store_id, str) and store_id:
@@ -232,18 +490,18 @@ class MockDataAccessLayer(DataAccessLayer):
                 geometric_overlap_ratio=0.0193,
                 unique_devices_store_a=146,
                 unique_devices_store_b=146,
-                shared_unique_devices=53,
-                union_unique_devices=239,
-                device_jaccard_index=0.2218,
-                overlap_coefficient=0.3630,
-                total_shared_lens_pings=95,
-                mean_hourly_shared_devices=1.86,
-                peak_hourly_shared_devices=4,
-                pctr_15m_a_to_b=0.1027,
+                shared_unique_devices=56,
+                union_unique_devices=236,
+                device_jaccard_index=0.2373,
+                overlap_coefficient=0.3836,
+                total_shared_lens_pings=60,
+                mean_hourly_shared_devices=4.33,
+                peak_hourly_shared_devices=9,
+                pctr_15m_a_to_b=0.1438,
                 pctr_30m_a_to_b=0.1438,
                 pctr_60m_a_to_b=0.1575,
-                pctr_15m_b_to_a=0.1164,
-                pctr_30m_b_to_a=0.1507,
+                pctr_15m_b_to_a=0.1575,
+                pctr_30m_b_to_a=0.1575,
                 pctr_60m_b_to_a=0.1781,
             ),
             PairwiseOverlapSchema(
@@ -256,15 +514,15 @@ class MockDataAccessLayer(DataAccessLayer):
                 geometric_overlap_ratio=0.0,
                 unique_devices_store_a=146,
                 unique_devices_store_b=127,
-                shared_unique_devices=13,
-                union_unique_devices=260,
-                device_jaccard_index=0.0500,
-                overlap_coefficient=0.1024,
+                shared_unique_devices=17,
+                union_unique_devices=256,
+                device_jaccard_index=0.0664,
+                overlap_coefficient=0.1339,
                 total_shared_lens_pings=0,
-                mean_hourly_shared_devices=0.0,
-                peak_hourly_shared_devices=0,
+                mean_hourly_shared_devices=1.43,
+                peak_hourly_shared_devices=3,
                 pctr_15m_a_to_b=0.0411,
-                pctr_30m_a_to_b=0.0479,
+                pctr_30m_a_to_b=0.0411,
                 pctr_60m_a_to_b=0.0548,
                 pctr_15m_b_to_a=0.0394,
                 pctr_30m_b_to_a=0.0551,
@@ -280,18 +538,18 @@ class MockDataAccessLayer(DataAccessLayer):
                 geometric_overlap_ratio=0.0,
                 unique_devices_store_a=146,
                 unique_devices_store_b=105,
-                shared_unique_devices=16,
-                union_unique_devices=235,
-                device_jaccard_index=0.0681,
-                overlap_coefficient=0.1524,
+                shared_unique_devices=20,
+                union_unique_devices=231,
+                device_jaccard_index=0.0866,
+                overlap_coefficient=0.1905,
                 total_shared_lens_pings=0,
-                mean_hourly_shared_devices=0.0,
-                peak_hourly_shared_devices=0,
-                pctr_15m_a_to_b=0.0479,
-                pctr_30m_a_to_b=0.0548,
+                mean_hourly_shared_devices=1.56,
+                peak_hourly_shared_devices=3,
+                pctr_15m_a_to_b=0.0411,
+                pctr_30m_a_to_b=0.0479,
                 pctr_60m_a_to_b=0.0616,
-                pctr_15m_b_to_a=0.0667,
-                pctr_30m_b_to_a=0.0857,
+                pctr_15m_b_to_a=0.0952,
+                pctr_30m_b_to_a=0.0952,
                 pctr_60m_b_to_a=0.1048,
             ),
             PairwiseOverlapSchema(
@@ -304,18 +562,18 @@ class MockDataAccessLayer(DataAccessLayer):
                 geometric_overlap_ratio=0.0104,
                 unique_devices_store_a=146,
                 unique_devices_store_b=127,
-                shared_unique_devices=42,
-                union_unique_devices=231,
-                device_jaccard_index=0.1818,
-                overlap_coefficient=0.3307,
-                total_shared_lens_pings=0,
-                mean_hourly_shared_devices=0.0,
-                peak_hourly_shared_devices=0,
-                pctr_15m_a_to_b=0.1027,
-                pctr_30m_a_to_b=0.1370,
+                shared_unique_devices=50,
+                union_unique_devices=223,
+                device_jaccard_index=0.2242,
+                overlap_coefficient=0.3937,
+                total_shared_lens_pings=16,
+                mean_hourly_shared_devices=4.30,
+                peak_hourly_shared_devices=7,
+                pctr_15m_a_to_b=0.1438,
+                pctr_30m_a_to_b=0.1507,
                 pctr_60m_a_to_b=0.1507,
-                pctr_15m_b_to_a=0.1024,
-                pctr_30m_b_to_a=0.1496,
+                pctr_15m_b_to_a=0.1496,
+                pctr_30m_b_to_a=0.1654,
                 pctr_60m_b_to_a=0.1732,
             ),
             PairwiseOverlapSchema(
@@ -328,18 +586,18 @@ class MockDataAccessLayer(DataAccessLayer):
                 geometric_overlap_ratio=0.0150,
                 unique_devices_store_a=146,
                 unique_devices_store_b=105,
-                shared_unique_devices=47,
-                union_unique_devices=204,
-                device_jaccard_index=0.2304,
-                overlap_coefficient=0.4476,
-                total_shared_lens_pings=0,
-                mean_hourly_shared_devices=0.0,
-                peak_hourly_shared_devices=0,
-                pctr_15m_a_to_b=0.0890,
+                shared_unique_devices=40,
+                union_unique_devices=211,
+                device_jaccard_index=0.1896,
+                overlap_coefficient=0.3810,
+                total_shared_lens_pings=19,
+                mean_hourly_shared_devices=3.18,
+                peak_hourly_shared_devices=6,
+                pctr_15m_a_to_b=0.1096,
                 pctr_30m_a_to_b=0.1164,
                 pctr_60m_a_to_b=0.1233,
-                pctr_15m_b_to_a=0.1048,
-                pctr_30m_b_to_a=0.1524,
+                pctr_15m_b_to_a=0.1714,
+                pctr_30m_b_to_a=0.1714,
                 pctr_60m_b_to_a=0.1714,
             ),
             PairwiseOverlapSchema(
@@ -352,18 +610,18 @@ class MockDataAccessLayer(DataAccessLayer):
                 geometric_overlap_ratio=0.0,
                 unique_devices_store_a=127,
                 unique_devices_store_b=105,
-                shared_unique_devices=28,
-                union_unique_devices=204,
-                device_jaccard_index=0.1373,
-                overlap_coefficient=0.2667,
+                shared_unique_devices=33,
+                union_unique_devices=199,
+                device_jaccard_index=0.1658,
+                overlap_coefficient=0.3143,
                 total_shared_lens_pings=0,
-                mean_hourly_shared_devices=0.0,
-                peak_hourly_shared_devices=0,
-                pctr_15m_a_to_b=0.0787,
-                pctr_30m_a_to_b=0.1024,
+                mean_hourly_shared_devices=3.00,
+                peak_hourly_shared_devices=5,
+                pctr_15m_a_to_b=0.0945,
+                pctr_30m_a_to_b=0.0945,
                 pctr_60m_a_to_b=0.1102,
-                pctr_15m_b_to_a=0.0762,
-                pctr_30m_b_to_a=0.1238,
+                pctr_15m_b_to_a=0.0952,
+                pctr_30m_b_to_a=0.1143,
                 pctr_60m_b_to_a=0.1429,
             ),
         ]
@@ -380,63 +638,63 @@ class MockDataAccessLayer(DataAccessLayer):
         verified_transitions = [
             CrossCatchmentTransitionSchema(
                 origin_store_id="STORE_A", destination_store_id="STORE_B", origin_store_name="GeoPulse Coffee A", destination_store_name="GeoPulse Coffee B",
-                total_origin_devices=146, total_transitions=23, unique_transitioning_devices_15m=15, unique_transitioning_devices_30m=21, unique_transitioning_devices_60m=23,
-                pctr_15m=0.1027, pctr_30m=0.1438, pctr_60m=0.1575, mean_duration_minutes=18.4, median_duration_minutes=14.2, mean_transit_speed_mps=1.35
+                total_origin_devices=146, total_transitions=23, unique_transitioning_devices_15m=21, unique_transitioning_devices_30m=21, unique_transitioning_devices_60m=23,
+                pctr_15m=0.1438, pctr_30m=0.1438, pctr_60m=0.1575, median_transit_minutes=0.82, mean_transit_speed_mps=7.48
             ),
             CrossCatchmentTransitionSchema(
                 origin_store_id="STORE_B", destination_store_id="STORE_A", origin_store_name="GeoPulse Coffee B", destination_store_name="GeoPulse Coffee A",
-                total_origin_devices=146, total_transitions=26, unique_transitioning_devices_15m=17, unique_transitioning_devices_30m=22, unique_transitioning_devices_60m=26,
-                pctr_15m=0.1164, pctr_30m=0.1507, pctr_60m=0.1781, mean_duration_minutes=19.1, median_duration_minutes=15.0, mean_transit_speed_mps=1.31
+                total_origin_devices=146, total_transitions=26, unique_transitioning_devices_15m=23, unique_transitioning_devices_30m=23, unique_transitioning_devices_60m=26,
+                pctr_15m=0.1575, pctr_30m=0.1575, pctr_60m=0.1781, median_transit_minutes=0.96, mean_transit_speed_mps=5.96
             ),
             CrossCatchmentTransitionSchema(
                 origin_store_id="STORE_B", destination_store_id="STORE_C", origin_store_name="GeoPulse Coffee B", destination_store_name="GeoPulse Coffee C",
-                total_origin_devices=146, total_transitions=22, unique_transitioning_devices_15m=15, unique_transitioning_devices_30m=20, unique_transitioning_devices_60m=22,
-                pctr_15m=0.1027, pctr_30m=0.1370, pctr_60m=0.1507, mean_duration_minutes=20.5, median_duration_minutes=16.1, mean_transit_speed_mps=1.28
+                total_origin_devices=146, total_transitions=22, unique_transitioning_devices_15m=21, unique_transitioning_devices_30m=22, unique_transitioning_devices_60m=22,
+                pctr_15m=0.1438, pctr_30m=0.1507, pctr_60m=0.1507, median_transit_minutes=0.85, mean_transit_speed_mps=6.94
             ),
             CrossCatchmentTransitionSchema(
                 origin_store_id="STORE_C", destination_store_id="STORE_B", origin_store_name="GeoPulse Coffee C", destination_store_name="GeoPulse Coffee B",
-                total_origin_devices=127, total_transitions=22, unique_transitioning_devices_15m=13, unique_transitioning_devices_30m=19, unique_transitioning_devices_60m=22,
-                pctr_15m=0.1024, pctr_30m=0.1496, pctr_60m=0.1732, mean_duration_minutes=21.2, median_duration_minutes=17.3, mean_transit_speed_mps=1.25
+                total_origin_devices=127, total_transitions=22, unique_transitioning_devices_15m=19, unique_transitioning_devices_30m=21, unique_transitioning_devices_60m=22,
+                pctr_15m=0.1496, pctr_30m=0.1654, pctr_60m=0.1732, median_transit_minutes=0.80, mean_transit_speed_mps=5.94
             ),
             CrossCatchmentTransitionSchema(
                 origin_store_id="STORE_B", destination_store_id="STORE_D", origin_store_name="GeoPulse Coffee B", destination_store_name="GeoPulse Coffee D",
-                total_origin_devices=146, total_transitions=18, unique_transitioning_devices_15m=13, unique_transitioning_devices_30m=17, unique_transitioning_devices_60m=18,
-                pctr_15m=0.0890, pctr_30m=0.1164, pctr_60m=0.1233, mean_duration_minutes=19.8, median_duration_minutes=15.4, mean_transit_speed_mps=1.33
+                total_origin_devices=146, total_transitions=18, unique_transitioning_devices_15m=16, unique_transitioning_devices_30m=17, unique_transitioning_devices_60m=18,
+                pctr_15m=0.1096, pctr_30m=0.1164, pctr_60m=0.1233, median_transit_minutes=0.95, mean_transit_speed_mps=7.79
             ),
             CrossCatchmentTransitionSchema(
                 origin_store_id="STORE_D", destination_store_id="STORE_B", origin_store_name="GeoPulse Coffee D", destination_store_name="GeoPulse Coffee B",
-                total_origin_devices=105, total_transitions=18, unique_transitioning_devices_15m=11, unique_transitioning_devices_30m=16, unique_transitioning_devices_60m=18,
-                pctr_15m=0.1048, pctr_30m=0.1524, pctr_60m=0.1714, mean_duration_minutes=20.1, median_duration_minutes=16.0, mean_transit_speed_mps=1.30
+                total_origin_devices=105, total_transitions=18, unique_transitioning_devices_15m=18, unique_transitioning_devices_30m=18, unique_transitioning_devices_60m=18,
+                pctr_15m=0.1714, pctr_30m=0.1714, pctr_60m=0.1714, median_transit_minutes=0.98, mean_transit_speed_mps=5.89
             ),
             CrossCatchmentTransitionSchema(
                 origin_store_id="STORE_C", destination_store_id="STORE_D", origin_store_name="GeoPulse Coffee C", destination_store_name="GeoPulse Coffee D",
-                total_origin_devices=127, total_transitions=14, unique_transitioning_devices_15m=10, unique_transitioning_devices_30m=13, unique_transitioning_devices_60m=14,
-                pctr_15m=0.0787, pctr_30m=0.1024, pctr_60m=0.1102, mean_duration_minutes=23.4, median_duration_minutes=19.5, mean_transit_speed_mps=1.19
+                total_origin_devices=127, total_transitions=14, unique_transitioning_devices_15m=12, unique_transitioning_devices_30m=12, unique_transitioning_devices_60m=14,
+                pctr_15m=0.0945, pctr_30m=0.0945, pctr_60m=0.1102, median_transit_minutes=1.56, mean_transit_speed_mps=6.23
             ),
             CrossCatchmentTransitionSchema(
                 origin_store_id="STORE_D", destination_store_id="STORE_C", origin_store_name="GeoPulse Coffee D", destination_store_name="GeoPulse Coffee C",
-                total_origin_devices=105, total_transitions=15, unique_transitioning_devices_15m=8, unique_transitioning_devices_30m=13, unique_transitioning_devices_60m=15,
-                pctr_15m=0.0762, pctr_30m=0.1238, pctr_60m=0.1429, mean_duration_minutes=22.8, median_duration_minutes=18.9, mean_transit_speed_mps=1.21
+                total_origin_devices=105, total_transitions=15, unique_transitioning_devices_15m=10, unique_transitioning_devices_30m=12, unique_transitioning_devices_60m=15,
+                pctr_15m=0.0952, pctr_30m=0.1143, pctr_60m=0.1429, median_transit_minutes=5.35, mean_transit_speed_mps=4.60
             ),
             CrossCatchmentTransitionSchema(
                 origin_store_id="STORE_A", destination_store_id="STORE_C", origin_store_name="GeoPulse Coffee A", destination_store_name="GeoPulse Coffee C",
-                total_origin_devices=146, total_transitions=8, unique_transitioning_devices_15m=6, unique_transitioning_devices_30m=7, unique_transitioning_devices_60m=8,
-                pctr_15m=0.0411, pctr_30m=0.0479, pctr_60m=0.0548, mean_duration_minutes=28.5, median_duration_minutes=24.0, mean_transit_speed_mps=1.05
+                total_origin_devices=146, total_transitions=8, unique_transitioning_devices_15m=6, unique_transitioning_devices_30m=6, unique_transitioning_devices_60m=8,
+                pctr_15m=0.0411, pctr_30m=0.0411, pctr_60m=0.0548, median_transit_minutes=4.79, mean_transit_speed_mps=4.89
             ),
             CrossCatchmentTransitionSchema(
                 origin_store_id="STORE_C", destination_store_id="STORE_A", origin_store_name="GeoPulse Coffee C", destination_store_name="GeoPulse Coffee A",
                 total_origin_devices=127, total_transitions=8, unique_transitioning_devices_15m=5, unique_transitioning_devices_30m=7, unique_transitioning_devices_60m=8,
-                pctr_15m=0.0394, pctr_30m=0.0551, pctr_60m=0.0630, mean_duration_minutes=29.1, median_duration_minutes=25.2, mean_transit_speed_mps=1.02
+                pctr_15m=0.0394, pctr_30m=0.0551, pctr_60m=0.0630, median_transit_minutes=9.39, mean_transit_speed_mps=4.60
             ),
             CrossCatchmentTransitionSchema(
                 origin_store_id="STORE_A", destination_store_id="STORE_D", origin_store_name="GeoPulse Coffee A", destination_store_name="GeoPulse Coffee D",
-                total_origin_devices=146, total_transitions=9, unique_transitioning_devices_15m=7, unique_transitioning_devices_30m=8, unique_transitioning_devices_60m=9,
-                pctr_15m=0.0479, pctr_30m=0.0548, pctr_60m=0.0616, mean_duration_minutes=27.2, median_duration_minutes=22.8, mean_transit_speed_mps=1.08
+                total_origin_devices=146, total_transitions=9, unique_transitioning_devices_15m=6, unique_transitioning_devices_30m=7, unique_transitioning_devices_60m=9,
+                pctr_15m=0.0411, pctr_30m=0.0479, pctr_60m=0.0616, median_transit_minutes=1.88, mean_transit_speed_mps=6.57
             ),
             CrossCatchmentTransitionSchema(
                 origin_store_id="STORE_D", destination_store_id="STORE_A", origin_store_name="GeoPulse Coffee D", destination_store_name="GeoPulse Coffee A",
-                total_origin_devices=105, total_transitions=11, unique_transitioning_devices_15m=7, unique_transitioning_devices_30m=9, unique_transitioning_devices_60m=11,
-                pctr_15m=0.0667, pctr_30m=0.0857, pctr_60m=0.1048, mean_duration_minutes=26.4, median_duration_minutes=21.9, mean_transit_speed_mps=1.11
+                total_origin_devices=105, total_transitions=11, unique_transitioning_devices_15m=10, unique_transitioning_devices_30m=10, unique_transitioning_devices_60m=11,
+                pctr_15m=0.0952, pctr_30m=0.0952, pctr_60m=0.1048, median_transit_minutes=1.63, mean_transit_speed_mps=8.30
             ),
         ]
         res = verified_transitions
@@ -444,8 +702,11 @@ class MockDataAccessLayer(DataAccessLayer):
             res = [t for t in res if t.origin_store_id == origin_store_id]
         if isinstance(destination_store_id, str) and destination_store_id:
             res = [t for t in res if t.destination_store_id == destination_store_id]
-        if isinstance(max_duration_minutes, (int, float)) and max_duration_minutes:
-            res = [t for t in res if t.mean_duration_minutes <= max_duration_minutes]
+        if isinstance(max_duration_minutes, (int, float)):
+            res = [
+                t for t in res
+                if t.median_transit_minutes is not None and t.median_transit_minutes <= max_duration_minutes
+            ]
         return res
 
     def get_hourly_activity(
@@ -464,13 +725,14 @@ class MockDataAccessLayer(DataAccessLayer):
         if csv_files:
             with open(csv_files[0], "r", encoding="utf-8") as f:
                 for r in csv.DictReader(f):
+                    hour = int(r["hour_of_day"])
                     res.append(
                         HourlyStoreActivitySchema(
                             store_id=r["store_id"],
                             store_name=r["store_name"],
                             calendar_date=r["calendar_date"],
-                            hour_of_day=int(r["hour_of_day"]),
-                            time_of_day=r.get("time_of_day", "afternoon"),
+                            hour_of_day=hour,
+                            time_of_day=_derive_time_of_day(hour),
                             distinct_device_count=int(r["distinct_device_count"]),
                             ping_count=int(r["ping_count"]),
                         )
@@ -485,229 +747,441 @@ class MockDataAccessLayer(DataAccessLayer):
 
     def get_kepler_datasets(self, store_id: Optional[str] = None) -> Dict[str, Any]:
         """Produce structured GeoJSON datasets ready for direct Kepler.gl ingestion."""
-        stores_fc = {
-            "type": "FeatureCollection",
-            "features": []
+        filter_store_id = store_id if isinstance(store_id, str) and store_id else None
+        polygon_overrides = {
+            s_id: s["polygon_vertices"]
+            for s_id, s in self.stores_dict.items()
+            if s.get("polygon_vertices")
         }
-        catchments_fc = {
-            "type": "FeatureCollection",
-            "features": []
-        }
+        return self._build_kepler_datasets_payload(
+            all_stores=self.get_stores(),
+            transitions=self.get_cross_catchment_transitions(origin_store_id=filter_store_id),
+            overlaps=self.get_pairwise_overlap(store_id=filter_store_id),
+            hourly_activity=self.get_hourly_activity(store_id=filter_store_id),
+            store_id=filter_store_id,
+            store_feature_prefix="pt",
+            catchment_feature_prefix="poly",
+            polygon_overrides=polygon_overrides or None,
+        )
 
-        cannib_map = {c.store_id: c for c in self.get_store_cannibalization()}
 
-        for s_id, s in self.stores_dict.items():
-            if isinstance(store_id, str) and store_id and s_id != store_id:
-                continue
-
-            c_meta = cannib_map.get(s_id)
-            props = {
-                "store_id": s_id,
-                "store_name": s["store_name"],
-                "color": s["color"],
-                "total_pings": c_meta.total_pings if c_meta else 0,
-                "distinct_devices": c_meta.distinct_devices_store if c_meta else 0,
-                "exclusive_devices": c_meta.exclusive_devices_store if c_meta else 0,
-                "multi_store_devices": c_meta.multi_store_devices_store if c_meta else 0,
-                "multi_store_percentage": c_meta.store_multi_visit_percentage if c_meta else 0.0,
-            }
-
-            # Point feature
-            stores_fc["features"].append({
-                "type": "Feature",
-                "id": f"pt_{s_id}",
-                "geometry": {
-                    "type": "Point",
-                    "coordinates": [s["longitude"], s["latitude"]]
-                },
-                "properties": props
-            })
-
-            # Catchment polygon feature: regular 32-gon in WGS84 coordinates (EPSG:4326)
-            center_lon = s["longitude"]
-            center_lat = s["latitude"]
-            radius_m = 500.0
-            num_sides = 32
-            lat_factor = 111320.0
-            lon_factor = 111320.0 * math.cos(math.radians(center_lat))
-            poly_coords = []
-            for i in range(num_sides + 1):
-                angle = (i * 2 * math.pi) / num_sides
-                dx = radius_m * math.cos(angle)
-                dy = radius_m * math.sin(angle)
-                poly_coords.append([
-                    round(center_lon + dx / lon_factor, 6),
-                    round(center_lat + dy / lat_factor, 6),
-                ])
-
-            catchments_fc["features"].append({
-                "type": "Feature",
-                "id": f"poly_{s_id}",
-                "geometry": {
-                    "type": "Polygon",
-                    "coordinates": [poly_coords],
-                },
-                "properties": {
-                    **props,
-                    "catchment_radius_m": 500,
-                    "polygon_sides": 32,
-                },
-            })
-
-        # Transitions Arc Features
-        transitions_fc = {
-            "type": "FeatureCollection",
-            "features": []
-        }
-        for t in self.get_cross_catchment_transitions(origin_store_id=store_id):
-            orig_s = self.stores_dict.get(t.origin_store_id)
-            dest_s = self.stores_dict.get(t.destination_store_id)
-            if orig_s and dest_s:
-                transitions_fc["features"].append({
-                    "type": "Feature",
-                    "id": f"trans_{t.origin_store_id}_{t.destination_store_id}",
-                    "geometry": {
-                        "type": "LineString",
-                        "coordinates": [
-                            [orig_s["longitude"], orig_s["latitude"]],
-                            [dest_s["longitude"], dest_s["latitude"]]
-                        ]
-                    },
-                    "properties": {
-                        "origin_store_id": t.origin_store_id,
-                        "destination_store_id": t.destination_store_id,
-                        "origin_name": t.origin_store_name,
-                        "destination_name": t.destination_store_name,
-                        "total_transitions": t.total_transitions,
-                        "pctr_60m": t.pctr_60m,
-                        "mean_duration_minutes": t.mean_duration_minutes,
-                        "mean_transit_speed_mps": t.mean_transit_speed_mps,
-                    }
-                })
-
-        # 4. Catchment Overlap Lens Features (Physical Intersections)
-        overlap_fc = {
-            "type": "FeatureCollection",
-            "features": []
-        }
-        for p in self.get_pairwise_overlap(store_id=store_id):
-            if p.lens_intersection_area_m2 > 0:
-                s1 = self.stores_dict.get(p.store_id_a)
-                s2 = self.stores_dict.get(p.store_id_b)
-                if s1 and s2:
-                    mid_lon = (s1["longitude"] + s2["longitude"]) / 2.0
-                    mid_lat = (s1["latitude"] + s2["latitude"]) / 2.0
-                    # Approximate lens polygon boundary
-                    lens_coords = [
-                        [mid_lon - 0.0015, mid_lat],
-                        [mid_lon - 0.0008, mid_lat + 0.0022],
-                        [mid_lon + 0.0008, mid_lat + 0.0022],
-                        [mid_lon + 0.0015, mid_lat],
-                        [mid_lon + 0.0008, mid_lat - 0.0022],
-                        [mid_lon - 0.0008, mid_lat - 0.0022],
-                        [mid_lon - 0.0015, mid_lat],
-                    ]
-                    overlap_fc["features"].append({
-                        "type": "Feature",
-                        "id": f"lens_{p.store_id_a}_{p.store_id_b}",
-                        "geometry": {
-                            "type": "Polygon",
-                            "coordinates": [lens_coords],
-                        },
-                        "properties": {
-                            "pair_id": f"{p.store_id_a} - {p.store_id_b}",
-                            "store_a": p.store_id_a,
-                            "store_b": p.store_id_b,
-                            "lens_intersection_area_m2": p.lens_intersection_area_m2,
-                            "geometric_overlap_ratio": p.geometric_overlap_ratio,
-                            "device_jaccard_index": p.device_jaccard_index,
-                            "device_overlap_coefficient": p.overlap_coefficient,
-                            "shared_unique_devices": p.shared_unique_devices,
-                            "total_shared_lens_pings": p.total_shared_lens_pings,
-                        }
-                    })
-
-        # 5. Aggregated Mobility Footfall Observations
-        mobility_fc = {
-            "type": "FeatureCollection",
-            "features": []
-        }
-        for h in self.get_hourly_activity(store_id=store_id):
-            s = self.stores_dict.get(h.store_id)
-            if s:
-                mobility_fc["features"].append({
-                    "type": "Feature",
-                    "id": f"obs_{h.store_id}_{h.calendar_date}_{h.hour_of_day}",
-                    "geometry": {
-                        "type": "Point",
-                        "coordinates": [s["longitude"], s["latitude"]],
-                    },
-                    "properties": {
-                        "store_id": h.store_id,
-                        "store_name": h.store_name,
-                        "calendar_date": h.calendar_date,
-                        "hour_of_day": h.hour_of_day,
-                        "time_of_day": h.time_of_day,
-                        "distinct_devices": h.distinct_device_count,
-                        "ping_count": h.ping_count,
-                    }
-                })
-
-        return {
-            "stores": stores_fc,
-            "catchments": catchments_fc,
-            "overlap_lens": overlap_fc,
-            "transitions": transitions_fc,
-            "mobility_observations": mobility_fc,
-        }
+def _derive_time_of_day(hour_of_day: int) -> str:
+    """Derive diurnal daypart label from IST hour_of_day (matching dbt staging logic)."""
+    if 6 <= hour_of_day <= 11:
+        return "morning"
+    if 12 <= hour_of_day <= 16:
+        return "afternoon"
+    if 17 <= hour_of_day <= 21:
+        return "evening"
+    return "night"
 
 
 class SnowflakeDataAccessLayer(DataAccessLayer):
     """Production data access layer connecting to Snowflake cloud data warehouse.
 
+    Reuses a single authenticated connection safely across requests via an RLock,
+    validates session health before reuse, and closes cleanly on shutdown.
     Credentials and parameters are loaded securely from environment variables.
     """
 
-    def __init__(self):
-        self.account = settings.SNOWFLAKE_ACCOUNT
-        self.user = settings.SNOWFLAKE_USER
-        self.password = settings.SNOWFLAKE_PASSWORD
-        self.role = settings.SNOWFLAKE_ROLE
-        self.warehouse = settings.SNOWFLAKE_WAREHOUSE
-        self.database = settings.SNOWFLAKE_DATABASE
-        self.schema = settings.SNOWFLAKE_SCHEMA
+    _SESSION_EXPIRED_TOKENS = (
+        "390114",  # Authentication token has expired
+        "390111",  # Session no longer exists
+        "08003",   # Connection does not exist
+        "session no longer exists",
+        "authentication token has expired",
+        "connection is closed",
+    )
+
+    def __init__(self, settings_override: Optional[Any] = None):
+        cfg = settings_override or settings
+        self.account = cfg.SNOWFLAKE_ACCOUNT
+        self.user = cfg.SNOWFLAKE_USER
+        self.password = cfg.SNOWFLAKE_PASSWORD
+        self.authenticator = cfg.SNOWFLAKE_AUTHENTICATOR
+        self.role = cfg.SNOWFLAKE_ROLE
+        self.warehouse = cfg.SNOWFLAKE_WAREHOUSE
+        self.database = cfg.SNOWFLAKE_DATABASE
+        self.schema = cfg.SNOWFLAKE_SCHEMA
+        self.timeout = cfg.SNOWFLAKE_CONNECTION_TIMEOUT
+        self._lock = threading.RLock()
+        self._conn: Optional[Any] = None
+        self._last_error: Optional[str] = None
+
+    def _build_connection_kwargs(self) -> Dict[str, Any]:
+        """Build Snowflake connector keyword arguments from active configuration."""
+        conn_kwargs: Dict[str, Any] = {
+            "account": self.account,
+            "user": self.user,
+            "warehouse": self.warehouse,
+            "database": self.database,
+            "schema": self.schema,
+            "login_timeout": self.timeout,
+        }
+        if self.role:
+            conn_kwargs["role"] = self.role
+
+        if self.password:
+            conn_kwargs["password"] = self.password
+        elif self.authenticator:
+            conn_kwargs["authenticator"] = self.authenticator
+            if self.authenticator.strip().upper() == "OAUTH_AUTHORIZATION_CODE":
+                conn_kwargs["client_store_temporary_credential"] = False
+
+        return conn_kwargs
 
     def _get_connection(self):
+        """Establish a new server-side read-only Snowflake connection."""
         if not (self.account and self.user):
             raise DatabaseConnectionError(
                 "Snowflake credentials not configured in environment variables (SNOWFLAKE_ACCOUNT, SNOWFLAKE_USER)."
             )
         try:
+            # Ensure venv packages are available if running under a hybrid python environment
+            import sys
+            venv_site = Path(sys.prefix) / "Lib" / "site-packages"
+            if venv_site.exists() and str(venv_site) not in sys.path:
+                sys.path.insert(0, str(venv_site))
+
             import snowflake.connector
-            return snowflake.connector.connect(
-                account=self.account,
-                user=self.user,
-                password=self.password,
-                role=self.role,
-                warehouse=self.warehouse,
-                database=self.database,
-                schema=self.schema,
-            )
+
+            conn_kwargs = self._build_connection_kwargs()
+            return snowflake.connector.connect(**conn_kwargs)
         except Exception as e:
             raise DatabaseConnectionError(f"Failed to connect to Snowflake data warehouse: {e}") from e
 
+    @staticmethod
+    def _is_connection_usable(conn: Any) -> bool:
+        """Verify an existing Snowflake connection is open and its session heartbeat is valid."""
+        if conn is None:
+            return False
+        try:
+            is_closed = getattr(conn, "is_closed", None)
+            if callable(is_closed) and is_closed() is True:
+                return False
+            is_valid = getattr(conn, "is_valid", None)
+            if callable(is_valid) and is_valid() is False:
+                return False
+        except Exception:
+            return False
+        return True
+
+    def _should_reconnect_after_error(self, conn: Any, exc: Exception) -> bool:
+        """Return True only when an existing cached connection failed due to closed/expired session."""
+        if not self._is_connection_usable(conn):
+            return True
+        msg = str(exc).lower()
+        return any(token in msg for token in self._SESSION_EXPIRED_TOKENS)
+
+    def _ensure_connection(self) -> Any:
+        """Return an open, validated Snowflake connection, authenticating at most once under lock."""
+        with self._lock:
+            if self._conn is not None and not self._is_connection_usable(self._conn):
+                self.close()
+
+            if self._conn is None:
+                try:
+                    self._conn = self._get_connection()
+                    self._last_error = None
+                except Exception as exc:
+                    self._last_error = str(exc)
+                    raise
+
+            return self._conn
+
+    def _execute_query(
+        self,
+        sql: str,
+        params: Optional[tuple] = None,
+        fetch: str = "all",
+    ) -> Any:
+        """Execute a parameterized read-only query under the connection lock."""
+        with self._lock:
+            had_existing_conn = self._conn is not None
+            conn = self._ensure_connection()
+            try:
+                with conn.cursor() as cur:
+                    if params:
+                        cur.execute(sql, params)
+                    else:
+                        cur.execute(sql)
+                    self._last_error = None
+                    return cur.fetchone() if fetch == "one" else cur.fetchall()
+            except Exception as exc:
+                if had_existing_conn and self._should_reconnect_after_error(conn, exc):
+                    self.close()
+                    conn = self._ensure_connection()
+                    try:
+                        with conn.cursor() as cur:
+                            if params:
+                                cur.execute(sql, params)
+                            else:
+                                cur.execute(sql)
+                            self._last_error = None
+                            return cur.fetchone() if fetch == "one" else cur.fetchall()
+                    except Exception as retry_exc:
+                        self._last_error = str(retry_exc)
+                        is_closed = getattr(conn, "is_closed", None)
+                        if callable(is_closed) and is_closed() is True:
+                            self.close()
+                        raise retry_exc
+
+                self._last_error = str(exc)
+                is_closed = getattr(conn, "is_closed", None)
+                if callable(is_closed) and is_closed() is True:
+                    self.close()
+                raise
+
+    def close(self) -> None:
+        """Safely close any cached Snowflake connection."""
+        with self._lock:
+            conn = self._conn
+            self._conn = None
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def get_connection_status(self) -> Dict[str, Any]:
+        """Report current Snowflake connection status without initiating interactive login."""
+        if not (self.account and self.user):
+            return {
+                "connection_status": "unavailable",
+                "snowflake_connected": False,
+                "detail": "Snowflake credentials not configured in environment variables (SNOWFLAKE_ACCOUNT, SNOWFLAKE_USER).",
+            }
+        with self._lock:
+            if self._conn is not None and self._is_connection_usable(self._conn):
+                return {
+                    "connection_status": "connected",
+                    "snowflake_connected": True,
+                    "detail": None,
+                }
+            if self._last_error:
+                return {
+                    "connection_status": "unavailable",
+                    "snowflake_connected": False,
+                    "detail": self._last_error,
+                }
+            return {
+                "connection_status": "configured",
+                "snowflake_connected": False,
+                "detail": "Snowflake configured; awaiting OAuth connection establishment.",
+            }
+
     def get_stores(self) -> List[StoreLocationSchema]:
-        # Fallback to local reference definitions when warehouse is offline
-        raise DatabaseConnectionError("Snowflake live queries require explicit user authorization.")
+        """Fetch candidate store locations from Snowflake STG_STORE_CATCHMENT_MEMBERSHIPS."""
+        sql = """
+        SELECT DISTINCT
+            store_id,
+            store_name
+        FROM stg_store_catchment_memberships
+        ORDER BY store_id
+        """
+        store_coords = {
+            "STORE_A": (77.6320, 12.9760),
+            "STORE_B": (77.6400, 12.9780),
+            "STORE_C": (77.6480, 12.9810),
+            "STORE_D": (77.6380, 12.9860),
+        }
+
+        try:
+            rows = self._execute_query(sql, fetch="all")
+            if not rows:
+                raise TableNotFoundError("No store records found in stg_store_catchment_memberships.")
+            stores = []
+            for r in rows:
+                s_id = str(r[0])
+                s_name = str(r[1])
+                lon, lat = store_coords.get(s_id, (77.6320, 12.9760))
+                stores.append(
+                    StoreLocationSchema(
+                        store_id=s_id,
+                        store_name=s_name,
+                        longitude=lon,
+                        latitude=lat,
+                        catchment_radius_m=500.0,
+                        location_type="hypothetical_candidate",
+                        data_provenance="geopulse_synthetic_v1",
+                        color=STORE_COLORS.get(s_id, "#3b82f6"),
+                    )
+                )
+            return stores
+        except Exception as e:
+            if isinstance(e, DataAccessError):
+                raise
+            raise DatabaseConnectionError(f"Failed executing get_stores on Snowflake: {e}") from e
 
     def get_cannibalization_kpis(self) -> CannibalizationKPISchema:
-        raise DatabaseConnectionError("Snowflake live queries require explicit user authorization.")
+        """Fetch network-wide cannibalization KPIs from FCT_NETWORK_CANNIBALIZATION_SUMMARY."""
+        sql = """
+        SELECT
+            study_area_id,
+            total_monitored_stores,
+            total_membership_pings,
+            distinct_devices_observed_in_any_store,
+            distinct_devices_visiting_single_store,
+            distinct_devices_visiting_2_or_more_stores,
+            multi_store_device_percentage,
+            single_store_device_percentage,
+            observation_window_start_ist,
+            observation_window_end_ist,
+            observation_timezone,
+            data_provenance,
+            analytical_caveat
+        FROM fct_network_cannibalization_summary
+        LIMIT 1
+        """
+        try:
+            row = self._execute_query(sql, fetch="one")
+            if not row:
+                raise TableNotFoundError("fct_network_cannibalization_summary returned 0 rows.")
+            return CannibalizationKPISchema(
+                study_area_id=str(row[0]),
+                total_monitored_stores=int(row[1]),
+                total_membership_pings=int(row[2]),
+                distinct_devices_observed_in_any_store=int(row[3]),
+                distinct_devices_visiting_single_store=int(row[4]),
+                distinct_devices_visiting_2_or_more_stores=int(row[5]),
+                multi_store_device_percentage=float(row[6]) if row[6] is not None else None,
+                single_store_device_percentage=float(row[7]) if row[7] is not None else None,
+                observation_window_start_ist=str(row[8]) if row[8] is not None else None,
+                observation_window_end_ist=str(row[9]) if row[9] is not None else None,
+                observation_timezone=str(row[10]),
+                data_provenance=str(row[11]),
+                analytical_caveat=str(row[12]),
+            )
+        except Exception as e:
+            if isinstance(e, DataAccessError):
+                raise
+            raise DatabaseConnectionError(f"Failed executing get_cannibalization_kpis on Snowflake: {e}") from e
 
     def get_store_cannibalization(self, store_id: Optional[str] = None) -> List[StoreCannibalizationSchema]:
-        raise DatabaseConnectionError("Snowflake live queries require explicit user authorization.")
+        """Fetch store-level cannibalization metrics from FCT_STORE_CANNIBALIZATION_ANALYSIS."""
+        sql = """
+        SELECT
+            store_id,
+            store_name,
+            total_pings,
+            distinct_devices_store,
+            exclusive_devices_store,
+            multi_store_devices_store,
+            store_multi_visit_percentage,
+            distinct_devices_observed_in_any_store,
+            distinct_devices_visiting_2_or_more_stores,
+            network_multi_store_device_percentage,
+            observation_window_start_ist,
+            observation_window_end_ist,
+            observation_timezone,
+            data_provenance,
+            analytical_caveat
+        FROM fct_store_cannibalization_analysis
+        """
+        params = []
+        if store_id:
+            sql += " WHERE store_id = %s"
+            params.append(store_id)
+        sql += " ORDER BY store_id"
+
+        try:
+            rows = self._execute_query(sql, tuple(params) if params else None, fetch="all")
+            res = []
+            for r in rows:
+                res.append(
+                    StoreCannibalizationSchema(
+                        store_id=str(r[0]),
+                        store_name=str(r[1]),
+                        total_pings=int(r[2]),
+                        distinct_devices_store=int(r[3]),
+                        exclusive_devices_store=int(r[4]),
+                        multi_store_devices_store=int(r[5]),
+                        store_multi_visit_percentage=float(r[6]) if r[6] is not None else None,
+                        distinct_devices_observed_in_any_store=int(r[7]),
+                        distinct_devices_visiting_2_or_more_stores=int(r[8]),
+                        network_multi_store_device_percentage=float(r[9]) if r[9] is not None else None,
+                        observation_window_start_ist=str(r[10]) if r[10] is not None else None,
+                        observation_window_end_ist=str(r[11]) if r[11] is not None else None,
+                        observation_timezone=str(r[12]),
+                        data_provenance=str(r[13]),
+                        analytical_caveat=str(r[14]),
+                    )
+                )
+            return res
+        except Exception as e:
+            if isinstance(e, DataAccessError):
+                raise
+            raise DatabaseConnectionError(f"Failed executing get_store_cannibalization on Snowflake: {e}") from e
 
     def get_pairwise_overlap(self, store_id: Optional[str] = None) -> List[PairwiseOverlapSchema]:
-        raise DatabaseConnectionError("Snowflake live queries require explicit user authorization.")
+        """Fetch pairwise catchment overlap metrics from FCT_STORE_PAIRWISE_OVERLAP."""
+        sql = """
+        SELECT
+            store_id_a,
+            store_name_a,
+            store_id_b,
+            store_name_b,
+            lens_intersection_area_m2,
+            union_polygon_area_m2,
+            geometric_overlap_ratio,
+            unique_devices_store_a,
+            unique_devices_store_b,
+            shared_unique_devices,
+            union_unique_devices,
+            device_jaccard_index,
+            overlap_coefficient,
+            total_shared_lens_pings,
+            mean_hourly_shared_devices,
+            peak_hourly_shared_devices,
+            pctr_15m_a_to_b,
+            pctr_30m_a_to_b,
+            pctr_60m_a_to_b,
+            pctr_15m_b_to_a,
+            pctr_30m_b_to_a,
+            pctr_60m_b_to_a
+        FROM fct_store_pairwise_overlap
+        """
+        params = []
+        if store_id:
+            sql += " WHERE store_id_a = %s OR store_id_b = %s"
+            params.extend([store_id, store_id])
+        sql += " ORDER BY store_id_a, store_id_b"
+
+        try:
+            rows = self._execute_query(sql, tuple(params) if params else None, fetch="all")
+            res = []
+            for r in rows:
+                res.append(
+                    PairwiseOverlapSchema(
+                        store_id_a=str(r[0]),
+                        store_name_a=str(r[1]),
+                        store_id_b=str(r[2]),
+                        store_name_b=str(r[3]),
+                        lens_intersection_area_m2=float(r[4]) if r[4] is not None else 0.0,
+                        union_polygon_area_m2=float(r[5]) if r[5] is not None else 0.0,
+                        geometric_overlap_ratio=float(r[6]) if r[6] is not None else None,
+                        unique_devices_store_a=int(r[7]),
+                        unique_devices_store_b=int(r[8]),
+                        shared_unique_devices=int(r[9]),
+                        union_unique_devices=int(r[10]),
+                        device_jaccard_index=float(r[11]) if r[11] is not None else None,
+                        overlap_coefficient=float(r[12]) if r[12] is not None else None,
+                        total_shared_lens_pings=int(r[13]),
+                        mean_hourly_shared_devices=float(r[14]) if r[14] is not None else None,
+                        peak_hourly_shared_devices=int(r[15]),
+                        pctr_15m_a_to_b=float(r[16]) if r[16] is not None else None,
+                        pctr_30m_a_to_b=float(r[17]) if r[17] is not None else None,
+                        pctr_60m_a_to_b=float(r[18]) if r[18] is not None else None,
+                        pctr_15m_b_to_a=float(r[19]) if r[19] is not None else None,
+                        pctr_30m_b_to_a=float(r[20]) if r[20] is not None else None,
+                        pctr_60m_b_to_a=float(r[21]) if r[21] is not None else None,
+                    )
+                )
+            return res
+        except Exception as e:
+            if isinstance(e, DataAccessError):
+                raise
+            raise DatabaseConnectionError(f"Failed executing get_pairwise_overlap on Snowflake: {e}") from e
 
     def get_cross_catchment_transitions(
         self,
@@ -715,7 +1189,68 @@ class SnowflakeDataAccessLayer(DataAccessLayer):
         destination_store_id: Optional[str] = None,
         max_duration_minutes: Optional[float] = None,
     ) -> List[CrossCatchmentTransitionSchema]:
-        raise DatabaseConnectionError("Snowflake live queries require explicit user authorization.")
+        """Fetch directed transitions from FCT_STORE_CROSS_CATCHMENT_TRANSITIONS."""
+        sql = """
+        SELECT
+            origin_store_id,
+            destination_store_id,
+            origin_store_name,
+            destination_store_name,
+            total_origin_devices,
+            total_transition_events,
+            unique_transitioning_devices_15m,
+            unique_transitioning_devices_30m,
+            unique_transitioning_devices_60m,
+            pctr_15m,
+            pctr_30m,
+            pctr_60m,
+            median_transit_minutes,
+            mean_transit_speed_mps
+        FROM fct_store_cross_catchment_transitions
+        """
+        clauses = []
+        params = []
+        if origin_store_id:
+            clauses.append("origin_store_id = %s")
+            params.append(origin_store_id)
+        if destination_store_id:
+            clauses.append("destination_store_id = %s")
+            params.append(destination_store_id)
+        if max_duration_minutes is not None:
+            clauses.append("median_transit_minutes <= %s")
+            params.append(max_duration_minutes)
+
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY origin_store_id, destination_store_id"
+
+        try:
+            rows = self._execute_query(sql, tuple(params) if params else None, fetch="all")
+            res = []
+            for r in rows:
+                res.append(
+                    CrossCatchmentTransitionSchema(
+                        origin_store_id=str(r[0]),
+                        destination_store_id=str(r[1]),
+                        origin_store_name=str(r[2]),
+                        destination_store_name=str(r[3]),
+                        total_origin_devices=int(r[4]),
+                        total_transitions=int(r[5]),
+                        unique_transitioning_devices_15m=int(r[6]),
+                        unique_transitioning_devices_30m=int(r[7]),
+                        unique_transitioning_devices_60m=int(r[8]),
+                        pctr_15m=float(r[9]) if r[9] is not None else None,
+                        pctr_30m=float(r[10]) if r[10] is not None else None,
+                        pctr_60m=float(r[11]) if r[11] is not None else None,
+                        median_transit_minutes=float(r[12]) if r[12] is not None else None,
+                        mean_transit_speed_mps=float(r[13]) if r[13] is not None else None,
+                    )
+                )
+            return res
+        except Exception as e:
+            if isinstance(e, DataAccessError):
+                raise
+            raise DatabaseConnectionError(f"Failed executing get_cross_catchment_transitions on Snowflake: {e}") from e
 
     def get_hourly_activity(
         self,
@@ -723,14 +1258,118 @@ class SnowflakeDataAccessLayer(DataAccessLayer):
         calendar_date: Optional[str] = None,
         time_of_day: Optional[str] = None,
     ) -> List[HourlyStoreActivitySchema]:
-        raise DatabaseConnectionError("Snowflake live queries require explicit user authorization.")
+        """Fetch diurnal store footfall activity from FCT_HOURLY_STORE_ACTIVITY."""
+        sql = """
+        SELECT
+            store_id,
+            store_name,
+            calendar_date,
+            hour_of_day,
+            distinct_device_count,
+            ping_count
+        FROM fct_hourly_store_activity
+        """
+        clauses = []
+        params = []
+        if store_id:
+            clauses.append("store_id = %s")
+            params.append(store_id)
+        if calendar_date:
+            clauses.append("calendar_date = %s")
+            params.append(calendar_date)
+        if time_of_day:
+            clauses.append(
+                "(CASE "
+                "WHEN hour_of_day BETWEEN 6 AND 11 THEN 'morning' "
+                "WHEN hour_of_day BETWEEN 12 AND 16 THEN 'afternoon' "
+                "WHEN hour_of_day BETWEEN 17 AND 21 THEN 'evening' "
+                "ELSE 'night' END) = %s"
+            )
+            params.append(time_of_day)
+
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY store_id, calendar_date, hour_of_day"
+
+        try:
+            rows = self._execute_query(sql, tuple(params) if params else None, fetch="all")
+            res = []
+            for r in rows:
+                hour = int(r[3])
+                res.append(
+                    HourlyStoreActivitySchema(
+                        store_id=str(r[0]),
+                        store_name=str(r[1]),
+                        calendar_date=str(r[2]),
+                        hour_of_day=hour,
+                        time_of_day=_derive_time_of_day(hour),
+                        distinct_device_count=int(r[4]),
+                        ping_count=int(r[5]),
+                    )
+                )
+            return res
+        except Exception as e:
+            if isinstance(e, DataAccessError):
+                raise
+            raise DatabaseConnectionError(f"Failed executing get_hourly_activity on Snowflake: {e}") from e
 
     def get_kepler_datasets(self, store_id: Optional[str] = None) -> Dict[str, Any]:
-        raise DatabaseConnectionError("Snowflake live queries require explicit user authorization.")
+        """Generate Kepler.gl GeoJSON layers by joining live Snowflake metrics to authentic geometries."""
+        filter_store_id = store_id if isinstance(store_id, str) and store_id else None
+        all_stores = self.get_stores()
+        transitions = self.get_cross_catchment_transitions(origin_store_id=filter_store_id)
+        overlaps = self.get_pairwise_overlap(store_id=filter_store_id)
+        hourly_activity = self.get_hourly_activity(store_id=filter_store_id)
+        return self._build_kepler_datasets_payload(
+            all_stores=all_stores,
+            transitions=transitions,
+            overlaps=overlaps,
+            hourly_activity=hourly_activity,
+            store_id=filter_store_id,
+            store_feature_prefix="store",
+            catchment_feature_prefix="catchment",
+        )
+
+
+_dal_registry_lock = threading.Lock()
+_snowflake_dal_instance: Optional[SnowflakeDataAccessLayer] = None
+_snowflake_dal_config_sig: Optional[tuple] = None
+
+
+def _current_snowflake_config_signature() -> tuple:
+    return (
+        settings.SNOWFLAKE_ACCOUNT,
+        settings.SNOWFLAKE_USER,
+        settings.SNOWFLAKE_PASSWORD,
+        settings.SNOWFLAKE_AUTHENTICATOR,
+        settings.SNOWFLAKE_ROLE,
+        settings.SNOWFLAKE_WAREHOUSE,
+        settings.SNOWFLAKE_DATABASE,
+        settings.SNOWFLAKE_SCHEMA,
+        settings.SNOWFLAKE_CONNECTION_TIMEOUT,
+    )
 
 
 def get_data_access_layer() -> DataAccessLayer:
-    """Dependency injector selecting the configured data access layer."""
+    """Dependency injector returning a shared Snowflake DAL in live mode or Mock DAL offline."""
+    global _snowflake_dal_instance, _snowflake_dal_config_sig
     if settings.DATA_SOURCE_MODE == "snowflake":
-        return SnowflakeDataAccessLayer()
+        sig = _current_snowflake_config_signature()
+        with _dal_registry_lock:
+            if _snowflake_dal_instance is None or _snowflake_dal_config_sig != sig:
+                if _snowflake_dal_instance is not None:
+                    _snowflake_dal_instance.close()
+                _snowflake_dal_instance = SnowflakeDataAccessLayer()
+                _snowflake_dal_config_sig = sig
+            return _snowflake_dal_instance
     return MockDataAccessLayer()
+
+
+def close_data_access_connections() -> None:
+    """Safely close any shared warehouse connection during application shutdown."""
+    global _snowflake_dal_instance, _snowflake_dal_config_sig
+    with _dal_registry_lock:
+        if _snowflake_dal_instance is not None:
+            _snowflake_dal_instance.close()
+            _snowflake_dal_instance = None
+            _snowflake_dal_config_sig = None

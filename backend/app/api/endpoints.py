@@ -78,7 +78,7 @@ def get_pairwise_overlap(
 def get_cross_catchment_transitions(
     origin_store_id: Optional[str] = Query(None, description="Origin store filter"),
     destination_store_id: Optional[str] = Query(None, description="Destination store filter"),
-    max_duration_minutes: Optional[float] = Query(None, description="Max transition duration in minutes"),
+    max_duration_minutes: Optional[float] = Query(None, description="Max median transit duration in minutes"),
     dal: DataAccessLayer = Depends(get_data_access_layer),
 ):
     """Retrieve directional customer mobility transitions across candidate store catchments."""

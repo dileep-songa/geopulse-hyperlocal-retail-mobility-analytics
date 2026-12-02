@@ -78,11 +78,11 @@ models:
         tests:
           - not_null
       - name: mean_hourly_shared_devices
-        description: "Mean number of distinct shared devices per operating hour across the 14 operating hours."
+        description: "Mean number of distinct devices observed in both catchments during the same operating hour across active operating hours (08:00-21:59 IST) with at least one shared device (0.00 when none)."
         tests:
           - not_null
       - name: peak_hourly_shared_devices
-        description: "Maximum number of distinct shared devices observed in any single operating hour."
+        description: "Maximum number of distinct devices observed in both catchments during any single operating hour (08:00-21:59 IST)."
         tests:
           - not_null
       - name: pctr_15m_a_to_b
