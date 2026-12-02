@@ -151,7 +151,7 @@ The Week 2 development and verification stack uses a hybrid Linux/Windows enviro
 | :--- | :--- | :--- | :--- |
 | **Operating System** | Ubuntu 26.04 LTS (WSL2) | Windows 11 Professional | Cross-platform runtime |
 | **Python Runtime** | Python 3.12.16 | Python 3.12.9 | Script execution & testing |
-| **Virtual Environment**| `/home/dileep/.venvs/geopulse-sedona` | `c:\project\...\.venv` | Isolated dependencies |
+| **Virtual Environment**| `~/.venvs/geopulse-sedona` (isolated Linux venv) | `<repo_root>\.venv` (isolated Windows venv) | Isolated dependencies |
 | **Java Runtime** | OpenJDK 17.0.21.0.3 (`/usr/lib/jvm`) | Eclipse Adoptium JDK 17.0.21.9 | JVM backend for Spark |
 | **Apache Spark** | PySpark 3.5.9 | PySpark 3.5.9 | Distributed SQL & execution |
 | **Apache Sedona** | Apache Sedona 1.9.1 | Apache Sedona 1.9.1 | Spatial SQL extensions |

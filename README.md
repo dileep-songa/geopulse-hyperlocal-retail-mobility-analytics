@@ -1,431 +1,383 @@
 # GeoPulse: Hyper-Local Retail Mobility Analytics
 
-[![Domain](https://img.shields.io/badge/Domain-Retail%20Strategy%20%26%20Geospatial%20Analytics-blue.svg)](#business-problem)
-[![Status](https://img.shields.io/badge/Status-Weeks%201%2C%202%20%26%203%20Complete%20(Full%20Stack%20Validated)-brightgreen.svg)](#current-project-status)
-[![Tests](https://img.shields.io/badge/Tests-232%20Python%20%7C%20179%20dbt%20%7C%205%20UI%20Validated-success.svg)](#testing-and-validation-results)
-[![Data-Privacy](https://img.shields.io/badge/Privacy-100%25%20Synthetic%20Data-purple.svg)](#data-privacy-and-synthetic-data-disclaimer)
+[![Domain](https://img.shields.io/badge/Domain-Spatial%20Engineering%20%26%20Retail%20Analytics-blue.svg)](#project-overview--business-problem)
+[![Release](https://img.shields.io/badge/Milestone-Week%203%20Implemented-brightgreen.svg)](#known-limitations--scope-separation-week-3-vs-week-4)
+[![Tests](https://img.shields.io/badge/Tests-241%20Python%20%7C%20104%20Snowflake%20dbt%20%7C%2020%20UI-success.svg)](#testing-and-validation)
+[![Data Provenance](https://img.shields.io/badge/Data-100%25%20Synthetic%20(geopulse__synthetic__v1)-purple.svg)](#data-provenance--synthetic-data-disclaimer)
 
-GeoPulse is a geospatial analytics and data engineering platform engineered to model urban foot traffic, commercial corridor dynamics, and retail catchment overlap using privacy-preserving synthetic mobility telemetry.
-
----
-
-## Business Problem
-
-Brick-and-mortar retailers, commercial real estate developers, and urban planners make high-stakes site selection, competitive positioning, and leasing decisions. Historically, these decisions relied on static demographic census estimates or isolated point-of-sale (POS) data, which exhibit severe limitations:
-
-1. **Lack of Temporal Granularity**: Decennial census data fails to reflect dynamic weekday vs. weekend footfall or diurnal pedestrian volume curves.
-2. **Invisible Competitor Footfall**: POS data only captures paying customers at existing locations, offering zero visibility into surrounding pedestrian traffic or competitor catchment absorption.
-3. **Privacy and Compliance Barriers**: Commercial mobile mobility data (e.g., Mobile Advertising IDs / MAIDs) carries high financial costs, restrictive licensing terms, and severe regulatory risks under privacy frameworks.
-4. **Cannibalization Blindspots**: Retail chains expanding within dense metropolitan areas struggle to quantify geographic trade area overlap and customer trajectory exchange between existing and prospective store locations.
+Deterministic spatial engineering, Snowflake/dbt mobility modeling, and an interactive Kepler.gl & FastAPI analytics platform for evaluating hypothetical retail site overlap in Indiranagar, Bengaluru.
 
 ---
 
-## Implemented Solution (Weeks 1, 2 & 3)
+## Table of Contents
 
-GeoPulse addresses these challenges by combining a **deterministic synthetic mobility trajectory generator** with a staged geospatial data engineering, cloud data warehousing, dbt analytical modeling, and interactive map UI pipeline:
-
-- **Week 1 (Synthetic Telemetry & Snowflake Foundation)**: Synthesizes plausible urban movement around commercial clusters in Indiranagar, Bengaluru, using a Python standard-library simulation engine (10,000 observations, 500 devices, seed `42`). Provisions Snowflake storage (`GEOPULSE_DB`) and ingests raw observations into native `GEOGRAPHY` points.
-- **Week 2 (Spatial Catchments & Snowflake dbt ELT)**: Projects coordinates into UTM Zone 43N (`EPSG:32643`) using Apache Sedona and PySpark, constructs 500-metre planar catchment buffers (regular 32-gons) around 4 candidate retail stores, and executes spatial point-in-polygon joins matching 4,051 membership records. Materializes 6 dbt models in Snowflake across 4 dimensional marts, achieving **100% exact cross-platform metric parity** with the PySpark baseline.
-- **Week 3 (Temporal Mobility Analytics, Cannibalization Modeling & Interactive Map UI)**:
-  - **Cannibalization Analytics (Official Requirement 1)**: Formulates deterministic dbt SQL and an independent Python reference engine tracking unique `DeviceID`s over time across candidate stores. Identifies that **134 of 350 total observed devices ($38.29\%$) visit $\ge 2$ distinct stores**, while 216 ($61.71\%$) are store-exclusive. Materializes store-level (`fct_store_cannibalization_analysis`) and network-level (`fct_network_cannibalization_summary`) marts with singular invariant tests.
-  - **Temporal & Trajectory Modeling**: Preserves the full 10,000-ping observation universe and constructs a 60,000-row pairwise spatial state grid (`int_store_spatial_states`). Sequences customer trajectories across all 12 directed store pairs with two-tier kinematic plausibility filtering ($\le 15.0\text{ m/s}$), identifying exactly **194 valid directed transitions** (`int_store_pairwise_device_transitions`).
-  - **Authentic Kepler.gl Map UI & Backend (Official Requirement 2)**: Integrates the genuine official Kepler.gl React component (`kepler.gl` 3.2.6 via `@kepler.gl/components`) mounted with Redux (`react-redux`, `redux`), `@kepler.gl/reducers`, `enhanceReduxMiddleware`, and deterministic SVG vector fallback, supported by a secure FastAPI Python backend with a clean `DataAccessLayer` abstraction (supporting both local offline mock and live Snowflake data providers).
-  - **Verification & Parity**: 232 automated Python unit and reconciliation tests passing, 179 dbt tests parsed (11 singular, 168 generic), 11 frontend unit and Kepler.gl integration tests passing, and a clean Vite production build.
+1. [Project Overview & Business Problem](#project-overview--business-problem)
+2. [Use Case: Specialty Coffee Site Selection in Indiranagar](#use-case-specialty-coffee-site-selection-in-indiranagar)
+3. [Project Objectives & Capabilities](#project-objectives--capabilities)
+4. [System Architecture](#system-architecture)
+5. [Technology Stack](#technology-stack)
+6. [Data Pipeline End-to-End](#data-pipeline-end-to-end)
+7. [Analytical Methodology & Design Decisions](#analytical-methodology--design-decisions)
+8. [Dashboard Visualization Overview](#dashboard-visualization-overview)
+9. [Verified Results & Reference Metrics](#verified-results--reference-metrics)
+10. [Installation & Execution (Windows)](#installation--execution-windows)
+11. [Testing and Validation](#testing-and-validation)
+12. [Data Provenance & Synthetic Data Disclaimer](#data-provenance--synthetic-data-disclaimer)
+13. [Known Limitations & Scope Separation (Week 3 vs. Week 4)](#known-limitations--scope-separation-week-3-vs-week-4)
+14. [Repository Structure & Development Notes](#repository-structure--development-notes)
+15. [License](#license)
 
 ---
 
-## Implemented Architecture & Data Flow
+## Project Overview & Business Problem
+
+Physical retail expansion decisions rely heavily on understanding how prospective store catchments overlap and how pedestrian or vehicular trajectories move across commercial corridors. Conventional evaluation inputs carry well-known gaps:
+
+1. **Static Demographics:** Census figures capture residential density rather than intra-day corridor movement (`08:00–22:00 IST`).
+2. **POS Blindspots:** Existing point-of-sale data records only paying visitors at open stores and reveals nothing about cross-corridor exposure between candidate locations.
+3. **Privacy & Licensing Constraints:** Commercial Mobile Advertising ID (MAID) feeds carry cost, consent, and regulatory complexity that make them unsuitable for reproducible open engineering portfolios.
+
+**GeoPulse** pairs a deterministic, seed-locked synthetic GPS telemetry generator (`geopulse_synthetic_v1`, seed `42`) with Apache Sedona planar geometry, Snowflake/dbt dimensional modeling, in-memory DuckDB SQL parity verification, a dual-mode FastAPI service, and an official Kepler.gl v3.2.6 React dashboard. Throughout the pipeline, GeoPulse strictly distinguishes **observed spatial co-presence of synthetic devices** from **actual human footfall, commercial customers, or revenue impact**.
+
+---
+
+## Use Case: Specialty Coffee Site Selection in Indiranagar
+
+GeoPulse models an expansion evaluation for four hypothetical candidate storefront sites in the **Indiranagar commercial corridor, Bengaluru** (`[12.965, 12.990]°N`, `[77.625, 77.655]°E`):
+
+| Store ID | Candidate Store Name | Coordinates (WGS 84) | Catchment Buffer |
+| :--- | :--- | :---: | :---: |
+| `STORE_A` | GeoPulse Coffee A | `12.9760°N, 77.6320°E` | `500 m` regular 32-gon |
+| `STORE_B` | GeoPulse Coffee B | `12.9780°N, 77.6400°E` | `500 m` regular 32-gon |
+| `STORE_C` | GeoPulse Coffee C | `12.9810°N, 77.6480°E` | `500 m` regular 32-gon |
+| `STORE_D` | GeoPulse Coffee D | `12.9860°N, 77.6380°E` | `500 m` regular 32-gon |
+
+Using `10,000` simulated pings across `500` synthetic devices (`16 Nov 2026, 8:00 AM – 17 Nov 2026, 6:52 AM IST`), the platform measures geometric lens intersections, multi-catchment device exposure, cross-catchment transition timing/speeds, and diurnal hourly peaks.
+
+---
+
+## Project Objectives & Capabilities
+
+- **Reproducible Synthetic Telemetry (`src/data_generator.py`, `src/data_quality.py`):** Seed-deterministic GPS generation with diurnal time budgeting, inward boundary reflection, and velocity-clamped movement modes (`pedestrian_walking`, `stationary_dwell`, `vehicular_transit`).
+- **Metric Spatial Join Pipeline (`src/spatial_analysis.py`, `src/retail_mobility_analytics.py`):** Projects WGS 84 points into **UTM Zone 43N (`EPSG:32643`)** using PySpark & Apache Sedona, constructs regular 32-gon `500 m` buffers (`780,361.29 m²`), and joins `4,051` catchment memberships.
+- **Independent Python Reference Engine (`src/temporal_mobility_analytics.py`):** Pure-Python implementation of UTM projection, Sutherland-Hodgman polygon clipping, anomaly segmentation, pairwise overlap, PCTR transitions, PHI/LAHS temporal profiling, and multi-store exposure accounting.
+- **Warehouse ELT & Dual Parity Testing (`dbt/geopulse_analytics/`, `tests/test_dbt_offline_reconciliation.py`):** Snowflake-dialect dbt views and marts verified both on live Snowflake (`GEOPULSE_DB.ANALYTICS`) and offline in DuckDB (`22` reconciliation tests).
+- **Controlled Dual-Mode REST API (`backend/app/`):** FastAPI service supporting offline deterministic fixtures (`DATA_SOURCE_MODE=mock`) and live Snowflake OAuth queries (`DATA_SOURCE_MODE=snowflake`, role `GEOPULSE_READ_ONLY`) with server-side credential isolation and explicit failure surfacing (zero silent mock fallback).
+- **Interactive Geospatial UI (`frontend/`):** React 18 + Redux dashboard mounting official Kepler.gl (`@kepler.gl/components@3.2.6`) on a token-free Carto DarkMatter basemap, with a synchronized SVG topology fallback, permanent store labels, structured hover tooltips, store focus filtering, and formatted IST observation windows.
+
+---
+
+## System Architecture
 
 ```mermaid
 flowchart TD
-    subgraph S1 ["1. Simulation Layer (Implemented — Week 1)"]
-        SG["Synthetic Mobility Generator<br/>(Python Standard Library Engine)<br/><code>src/data_generator.py</code>"]
-        RD["Raw CSV Telemetry<br/>(10,000 Pings, 500 Devices, WGS 84)<br/><code>data/raw/synthetic_mobility_pings.csv</code>"]
-        SG --> RD
+    subgraph L1 ["1. Synthetic Telemetry & QA (Week 1)"]
+        GEN["src/data_generator.py<br/>(Seed 42 Kinematics & Diurnal Budgets)"] --> CSV["data/raw/synthetic_mobility_pings.csv<br/>(10,000 Pings | 500 Devices | UTC ISO-8601)"]
+        CSV --> QA["src/data_quality.py<br/>(Schema, BBox & Velocity Checks)"]
     end
 
-    subgraph S2 ["2. Spatial Computing Layer (Implemented — Week 2)"]
-        RD --> SP["Apache Spark & Sedona Engine<br/><code>src/spatial_analysis.py</code>"]
-        ST["Candidate Store Coordinates<br/>(4 Stores, EPSG:4326)<br/><code>data/reference/</code>"] --> SP
-        SP --> PRJ["Planar Coordinate Projection<br/>(UTM Zone 43N / EPSG:32643)"]
-        PRJ --> BUF["500m Planar Catchment Buffering<br/>(Regular 32-gon, 780,361 m²)"]
-        BUF --> JOIN["Point-in-Polygon Containment Join<br/>(ST_Intersects & ST_Distance)"]
-        JOIN --> SCM["Catchment Memberships<br/>(4,051 Records across 4 Stores)<br/><code>data/processed/</code>"]
+    subgraph L2 ["2. Distributed Spatial Joins (Week 2)"]
+        CSV --> SEDONA["src/spatial_analysis.py<br/>(PySpark 3.5 + Apache Sedona 1.9.1)"]
+        STORES["data/reference/synthetic_store_locations.csv<br/>(4 Candidate Stores, EPSG:4326)"] --> SEDONA
+        SEDONA --> UTM["UTM 43N Projection (EPSG:32643)<br/>500m 32-gon Buffers + ST_Intersects"]
+        UTM --> MEM["Catchment Memberships (4,051 Rows)"]
     end
 
-    subgraph S3 ["3. Python Temporal & Cannibalization Engine (Implemented — Week 3)"]
-        RD --> TME["Temporal Mobility Engine<br/><code>src/temporal_mobility_analytics.py</code>"]
-        SCM --> TME
-        TME --> PY_OUT["Canonical Metric Baselines<br/>(GOR, DJI, DOC, PCTR, PHI, LAHS,<br/>Store & Network Cannibalization)"]
+    subgraph L3 ["3. Warehouse ELT: Snowflake & dbt (Weeks 2–3)"]
+        CSV --> RAW["GEOPULSE_DB.RAW<br/>raw_mobility_pings | raw_store_catchment_memberships"]
+        MEM --> RAW
+        RAW --> STG["Staging Views (GEOPULSE_DB.ANALYTICS)<br/>stg_mobility_pings | stg_store_catchment_memberships"]
+        STG --> INT["Intermediate Views<br/>int_store_spatial_states (60,000)<br/>int_store_pairwise_device_transitions (194)<br/>int_store_memberships_overlap_tagged (4,051)"]
+        INT --> MARTS["Production Marts (GEOPULSE_DB.ANALYTICS)<br/>fct_network_cannibalization_summary | fct_store_cannibalization_analysis<br/>fct_store_pairwise_overlap | fct_store_pairwise_hourly_overlap<br/>fct_store_cross_catchment_transitions | fct_store_temporal_opportunity"]
     end
 
-    subgraph S4 ["4. Cloud Data Warehouse Preparation: Snowflake & dbt (Implemented — Weeks 2 & 3)"]
-        SCM --> SF_RAW["Raw Landing Schema: GEOPULSE_DB.RAW<br/>(RAW_MOBILITY_PINGS, RAW_STORE_CATCHMENT_MEMBERSHIPS)"]
-        RD --> SF_RAW
-        SF_RAW --> DBT_STG["dbt Staging Views<br/>stg_mobility_pings (10,000 rows)<br/>stg_store_catchment_memberships (4,051 rows)"]
-        DBT_STG --> DBT_INT["dbt Intermediate Views<br/>int_store_spatial_states (60,000 rows)<br/>int_store_pairwise_device_transitions (194 rows)"]
-        DBT_INT --> DBT_MARTS["dbt Production Marts (Tables)<br/>fct_store_pairwise_overlap (6 rows)<br/>fct_store_pairwise_hourly_overlap (84 rows)<br/>fct_store_cross_catchment_transitions (12 rows)<br/>fct_store_temporal_opportunity (4 rows)<br/>fct_store_cannibalization_analysis (4 rows)<br/>fct_network_cannibalization_summary (1 row)"]
+    subgraph L4 ["4. Independent Parity & Offline Verification"]
+        CSV --> PY["src/temporal_mobility_analytics.py<br/>(Reference Engine)"]
+        MEM --> PY
+        MARTS --> DUCK["tests/test_dbt_offline_reconciliation.py<br/>(In-Memory DuckDB Parity)"]
+        PY -.-> DUCK
     end
 
-    subgraph S5 ["5. Offline SQL Reconciliation (Implemented — Week 3)"]
-        DBT_MARTS --> DUCK["DuckDB Offline SQL Test Suite<br/><code>tests/test_dbt_offline_reconciliation.py</code><br/>22 tests passing (100% parity with Python)"]
-        PY_OUT -.-> DUCK
+    subgraph L5 ["5. Serving & Geospatial Map UI (Week 3)"]
+        MARTS --> API["FastAPI Backend (backend/app/)<br/>DataAccessLayer: Snowflake OAuth Live | Mock"]
+        API --> UI["React 18 + Redux + Kepler.gl v3.2.6<br/>(Carto DarkMatter WebGL + SVG Topology Fallback)"]
     end
 
-    subgraph S6 ["6. API & Interactive Geospatial UI (Implemented — Week 3)"]
-        DBT_MARTS --> BE["FastAPI Analytics Backend<br/><code>backend/app/</code><br/>Controlled DataAccessLayer (Mock + Snowflake)"]
-        BE --> FE["React + Kepler.gl Geospatial Map UI<br/><code>frontend/</code><br/>Interactive Catchment, Overlap & Transition Explorer"]
+    subgraph L6 ["6. Planned Future Extensions (Week 4+ — Not Started)"]
+        MARTS -.-> AF["Apache Airflow Orchestration"]
+        MARTS -.-> OSM["OSM / OSRM Walking Isochrones"]
     end
-
-    subgraph S7 ["7. Planned Future Extensions (Not Started)"]
-        DBT_MARTS -.-> AF["Workflow Orchestration<br/>(Apache Airflow DAGs)<br/><i>Planned — Future</i>"]
-        DBT_MARTS -.-> OSM["Walking Network Routing<br/>(OpenStreetMap / OSRM Isochrones)<br/><i>Planned — Future</i>"]
-    end
-```
-
-### Analytical Transformation Stages:
-1. **Simulation & Ingestion (`src/data_generator.py`, `src/data_quality.py`)**: Generates and validates canonical CSV records (`ping_id`, `device_id`, `event_timestamp`, `latitude`, `longitude`, `accuracy_meters`, `movement_mode`, `data_provenance`) adhering strictly to data contracts.
-2. **Distributed Spatial Join (`src/spatial_analysis.py`)**: Re-projects geodetic coordinates (WGS 84 / `EPSG:4326`) into a planar metric system (UTM Zone 43N / `EPSG:32643`), generates 500-metre planar catchment buffers (regular 32-gons; area ~780,361 m²), and executes spatial point-in-polygon joins matching 4,051 membership records.
-3. **Retail Mobility Analytics (`src/retail_mobility_analytics.py`)**: Converts UTC timestamps to Indian Standard Time (`Asia/Kolkata`, UTC+05:30), assigns 4 diurnal dayparts, and outputs baseline PySpark CSV datasets.
-4. **Temporal Mobility Analytics Engine (`src/temporal_mobility_analytics.py`)**: Provides deterministic reference implementations for Sutherland-Hodgman polygon clipping, trajectory kinematic segmentation, multi-store cannibalization tracking, and mathematical metric computation.
-5. **dbt ELT Transformation Pipeline (`dbt/geopulse_analytics/`)**:
-   - **Staging (`stg_mobility_pings`, `stg_store_catchment_memberships`)**: Standardizes timestamp casting, IST timezone conversion, date/hour derivation, and coordinate precision.
-   - **Intermediate (`int_store_spatial_states`, `int_store_pairwise_device_transitions`)**: Evaluates a 60,000-row pairwise spatial state grid and extracts 194 directed transitions using `LEAD(...) IGNORE NULLS` with anomaly hard breaks.
-   - **Production Marts**:
-     - `fct_store_pairwise_overlap` (6 rows): GOR, DJI, DOC, and lens ping counts across all 6 store pairs.
-     - `fct_store_pairwise_hourly_overlap` (84 rows): Diurnal shared device and ping volume profile across 14 operating hours (08:00–21:59 IST).
-     - `fct_store_cross_catchment_transitions` (12 rows): Directed customer transition counts, kinematic summaries, and PCTR rates across 15m, 30m, and 60m windows.
-     - `fct_store_temporal_opportunity` (4 rows): Store-level traffic temporal profile, Peak Hour Index (PHI), and Low-Activity Hour Share (LAHS).
-     - `fct_store_cannibalization_analysis` (4 rows): Store-level cannibalization exposure, single vs. multi-store visits, and multi-store visit percentages.
-     - `fct_network_cannibalization_summary` (1 row): Study area multi-store cannibalization summary ($38.29\%$ across 350 devices).
-6. **FastAPI Analytics Backend (`backend/app/`)**: High-performance REST API with isolated server-side credential management and flexible data access layer.
-7. **React & Kepler.gl Map UI (`frontend/`)**: Interactive client application visualizing candidate stores, 500m catchments, overlap lenses, directed transitions, and key KPIs.
-
----
-
-## Technology Stack and Responsibilities
-
-| Technology | Implementation Status | Role & Responsibilities |
-| :--- | :---: | :--- |
-| **Python 3.12 (Standard Library)** | **Implemented (Weeks 1, 2 & 3)** | Core trajectory generation, kinematics, data-quality validation, temporal reference engine, and pytest suites. |
-| **PySpark 3.5 & Apache Sedona 1.9** | **Implemented (Week 2)** | Planar coordinate projection (UTM 43N), 500m buffer generation, spatial containment joins, and baseline retail analytics. |
-| **Snowflake Data Cloud** | **Deployment Prepared (Weeks 1, 2 & 3)** | Cloud analytical store, native `GEOGRAPHY` point modeling, landing tables (`GEOPULSE_DB.RAW`), and deployment runbook. |
-| **dbt Core & dbt-snowflake** | **Implemented & Offline Validated** | Modular data modeling (4 staging/intermediate views, 10 marts), schema testing, and cross-platform metric parity validation. |
-| **DuckDB (In-Memory)** | **Implemented (Week 3)** | Offline execution and regression testing of Snowflake-dialect dbt SQL models without remote cloud dependencies. |
-| **FastAPI & Pydantic** | **Implemented (Week 3)** | High-performance Python backend API with clean `DataAccessLayer` abstraction (Mock + Snowflake). |
-| **React 18 & Kepler.gl UI** | **Implemented (Week 3)** | Authentic Kepler.gl (`kepler.gl` 3.2.6) component mounted with Redux and official reducers/middleware, dual-mode UI with deterministic SVG fallback, 5 GeoJSON layers, and KPI dashboards. |
-| **OpenStreetMap & NetworkX / OSRM** | *Planned (Future Extension — Not Started)* | Street-network graph routing and pedestrian walking-reach travel-time isochrones. |
-| **Apache Airflow** | *Planned (Future Extension — Not Started)* | Production workflow orchestration, dependency scheduling, and automated SLA monitoring. |
-
----
-
-## Testing and Validation Results
-
-The repository incorporates comprehensive automated test suites across Python, dbt, and Frontend layers, totaling **232 automated Python tests passing (100%)**, 179 dbt tests parsed (11 singular, 168 generic), and **11 Frontend unit and integration tests passing**:
-
-```text
-============================= Python Test Suite =============================
-tests/test_study_area_spec.py ....................                     (9 passed)
-tests/test_data_generator.py ....................                     (20 passed)
-tests/test_data_quality.py ....................................       (36 passed)
-tests/test_spatial_analysis.py ...................................... (58 passed)
-tests/test_retail_mobility_analytics.py ............................. (53 passed)
-tests/test_temporal_mobility_analytics.py ........................... (23 passed)
-tests/test_dbt_offline_reconciliation.py ............................ (22 passed)
-tests/test_api.py ................................................... (11 passed)
-Total Python Tests: 232 passed in 5.92s (0 failures, 0 errors)
-
-============================== dbt Test Suite ===============================
-Native dbt parse: 15 models, 2 sources, 179 tests (11 singular, 168 generic)
-Singular Domain Invariant Tests:
-  - assert_fct_cross_catchment_pctr_invariants ...................... (1 passed)
-  - assert_fct_store_pairwise_overlap_bounds ........................ (1 passed)
-  - assert_fct_store_temporal_opportunity_invariants ................ (1 passed)
-  - assert_fct_store_cannibalization_invariants ..................... (1 passed)
-  - assert_fct_network_cannibalization_invariants ................... (1 passed)
-Week 3 Offline DuckDB SQL Parity Assertions .......................... (22 passed)
-
-============================= Frontend Test Suite ===========================
-frontend/test/components.test.js .................................... (5 passed)
-frontend/test/kepler_integration.test.js ............................ (6 passed)
-Total Frontend Tests: 11 passed (0 failures)
-Vite Production Build: 8681 modules transformed, built in 33.01s (exit 0)
-
-================== Standalone Java Shim Integration Harness =================
-TestWindowsLocalFileSystem (Adoptium OpenJDK 11) ........... (7/7 steps passed)
-```
-
-### Analytical Metric Reference Values (Week 3 Marts Parity)
-
-All metrics in production marts match the Python reference engine with 100% numerical identity:
-
-#### 1. Cannibalization Analytics (Official Requirement 1)
-- **Study Area Overview (350 distinct observed devices)**:
-  - Multi-store devices ($\ge 2$ distinct stores): **134 devices** (**$38.29\%$**)
-  - Single-store exclusive devices: **216 devices** (**$61.71\%$**)
-  - Invariant partition exactness: $216 + 134 = 350$ ($100.00\%$)
-  - Degree distribution: 2 stores = **111** ($31.71\%$), 3 stores = **22** ($6.29\%$), 4 stores = **1** ($0.29\%$)
-- **Store-by-Store Breakdown**:
-  - `STORE_A`: 146 total devices, 81 exclusive ($55.48\%$), 65 multi-store (**$44.52\%$**)
-  - `STORE_B`: 146 total devices, 37 exclusive ($25.34\%$), 109 multi-store (**$74.66\%$**)
-  - `STORE_C`: 127 total devices, 57 exclusive ($44.88\%$), 70 multi-store (**$55.12\%$**)
-  - `STORE_D`: 105 total devices, 41 exclusive ($39.05\%$), 64 multi-store (**$60.95\%$**)
-
-#### 2. Geometric Overlap Ratio (GOR) & Co-Presence
-Catchment area for each 500m regular 32-gon is $A_0 = 16 \times 500^2 \times \sin(\pi/16) \approx 780,361.29\text{ m}^2$:
-- `STORE_A – STORE_B`: Lens = **$29,518.22\text{ m}^2$**, Union = **$1,531,204.36\text{ m}^2$**, GOR = **$0.0193$**, DJI = **$0.2218$**, DOC = **$0.3630$**, Shared Pings = **$95$**
-- `STORE_B – STORE_D`: Lens = **$23,003.02\text{ m}^2$**, Union = **$1,537,719.56\text{ m}^2$**, GOR = **$0.0150$**, DJI = **$0.2304$**, DOC = **$0.4476$**
-- `STORE_B – STORE_C`: Lens = **$16,111.54\text{ m}^2$**, Union = **$1,544,611.04\text{ m}^2$**, GOR = **$0.0104$**, DJI = **$0.1818$**, DOC = **$0.3307$**
-- Disjoint pairs (`A-C`, `A-D`, `C-D`): Lens = **$0.00\text{ m}^2$**, GOR = **$0.0000$**, Shared Pings = **$0$**
-
-#### 3. Directed Cross-Catchment Transitions & PCTR Rates
-Directional transitions across 12 store pairs satisfy strict monotonicity $0 \le U_{15\text{m}} \le U_{30\text{m}} \le U_{60\text{m}} \le N_{\text{orig}}$:
-- `STORE_A -> STORE_B`: $N_{\text{orig}} = 146$, Events = $23$, $U_{15} = 21$, $U_{30} = 21$, $U_{60} = 23$, $\text{PCTR}_{60\text{m}} = \mathbf{0.1575}$
-- `STORE_B -> STORE_A`: $N_{\text{orig}} = 146$, Events = $26$, $U_{15} = 23$, $U_{30} = 23$, $U_{60} = 26$, $\text{PCTR}_{60\text{m}} = \mathbf{0.1781}$
-- `STORE_B -> STORE_C`: $N_{\text{orig}} = 146$, Events = $22$, $U_{15} = 21$, $U_{30} = 22$, $U_{60} = 22$, $\text{PCTR}_{60\text{m}} = \mathbf{0.1507}$
-- `STORE_C -> STORE_B`: $N_{\text{orig}} = 127$, Events = $22$, $U_{15} = 19$, $U_{30} = 21$, $U_{60} = 22$, $\text{PCTR}_{60\text{m}} = \mathbf{0.1732}$
-- `STORE_B -> STORE_D`: $N_{\text{orig}} = 146$, Events = $18$, $U_{15} = 16$, $U_{30} = 17$, $U_{60} = 18$, $\text{PCTR}_{60\text{m}} = \mathbf{0.1233}$
-- `STORE_D -> STORE_B`: $N_{\text{orig}} = 105$, Events = $18$, $U_{15} = 18$, $U_{30} = 18$, $U_{60} = 18$, $\text{PCTR}_{60\text{m}} = \mathbf{0.1714}$
-- Total directed transitions across all 12 pairs: exactly **194 transitions**.
-
-#### 4. Store Temporal Profiles & Opportunity
-Across the 14 operating hours (08:00–21:59 IST, analytical modeling assumption):
-- `STORE_A`: Operating Vol = $1,127$, Peak = `09:00` (Vol $204$), Median = $84.0$, **PHI = $2.43$**, Low-Activity Hours = $4$, **LAHS = $0.2857$** (4/14)
-- `STORE_B`: Operating Vol = $1,053$, Peak = `19:00` (Vol $173$), Median = $84.0$, **PHI = $2.06$**, Low-Activity Hours = $5$, **LAHS = $0.3571$** (5/14)
-- `STORE_C`: Operating Vol = $899$, Peak = `09:00` (Vol $121$), Median = $72.5$, **PHI = $1.67$**, Low-Activity Hours = $4$, **LAHS = $0.2857$** (4/14)
-- `STORE_D`: Operating Vol = $780$, Peak = `13:00` (Vol $145$), Median = $53.5$, **PHI = $2.71$**, Low-Activity Hours = $4$, **LAHS = $0.2857$** (4/14)
-
-================== Standalone Java Shim Integration Harness =================
-TestWindowsLocalFileSystem (Adoptium OpenJDK 11) ........... (7/7 steps passed)
-```
-
-### Analytical Metric Reference Values (Week 3 Marts Parity)
-
-All metrics in `fct_store_pairwise_overlap`, `fct_store_cross_catchment_transitions`, and `fct_store_temporal_opportunity` match the Python reference engine with 100% numerical identity:
-
-#### 1. Geometric Overlap Ratio (GOR) & Co-Presence
-Catchment area for each 500m regular 32-gon is $A_0 = 16 \times 500^2 \times \sin(\pi/16) \approx 780,361.29\text{ m}^2$:
-- `STORE_A – STORE_B`: Lens = **$29,518.22\text{ m}^2$**, Union = **$1,531,204.36\text{ m}^2$**, GOR = **$0.0193$**, DJI = **$0.2373$**, DOC = **$0.3836$**, Shared Pings = **$60$**
-- `STORE_B – STORE_D`: Lens = **$23,003.02\text{ m}^2$**, Union = **$1,537,719.56\text{ m}^2$**, GOR = **$0.0150$**, DJI = **$0.1896$**, DOC = **$0.3810$**, Shared Pings = **$19$**
-- `STORE_B – STORE_C`: Lens = **$16,111.54\text{ m}^2$**, Union = **$1,544,611.04\text{ m}^2$**, GOR = **$0.0104$**, DJI = **$0.2242$**, DOC = **$0.3937$**, Shared Pings = **$16$**
-- Disjoint pairs (`A-C`, `A-D`, `C-D`): Lens = **$0.00\text{ m}^2$**, GOR = **$0.0000$**, Shared Pings = **$0$**
-
-#### 2. Directed Cross-Catchment Transitions & PCTR Rates
-Directional transitions across 12 store pairs satisfy strict monotonicity $0 \le U_{15\text{m}} \le U_{30\text{m}} \le U_{60\text{m}} \le N_{\text{orig}}$:
-- `STORE_A -> STORE_B`: $N_{\text{orig}} = 146$, Events = $23$, $U_{15} = 21$, $U_{30} = 21$, $U_{60} = 23$, $\text{PCTR}_{60\text{m}} = \mathbf{0.1575}$
-- `STORE_B -> STORE_A`: $N_{\text{orig}} = 146$, Events = $26$, $U_{15} = 23$, $U_{30} = 23$, $U_{60} = 26$, $\text{PCTR}_{60\text{m}} = \mathbf{0.1781}$
-- `STORE_B -> STORE_C`: $N_{\text{orig}} = 146$, Events = $22$, $U_{15} = 21$, $U_{30} = 22$, $U_{60} = 22$, $\text{PCTR}_{60\text{m}} = \mathbf{0.1507}$
-- `STORE_C -> STORE_B`: $N_{\text{orig}} = 127$, Events = $22$, $U_{15} = 19$, $U_{30} = 21$, $U_{60} = 22$, $\text{PCTR}_{60\text{m}} = \mathbf{0.1732}$
-- `STORE_B -> STORE_D`: $N_{\text{orig}} = 146$, Events = $18$, $U_{15} = 16$, $U_{30} = 17$, $U_{60} = 18$, $\text{PCTR}_{60\text{m}} = \mathbf{0.1233}$
-- `STORE_D -> STORE_B`: $N_{\text{orig}} = 105$, Events = $18$, $U_{15} = 18$, $U_{30} = 18$, $U_{60} = 18$, $\text{PCTR}_{60\text{m}} = \mathbf{0.1714}$
-- Total directed transitions across all 12 pairs: exactly **194 transitions**.
-
-#### 3. Store Temporal Profiles & Opportunity
-Across the 14 operating hours (08:00–21:59 IST, analytical modeling assumption):
-- `STORE_A`: Operating Vol = $1,127$, Peak = `09:00` (Vol $204$), Median = $84.0$, **PHI = $2.43$**, Low-Activity Hours = $4$, **LAHS = $0.2857$** (4/14)
-- `STORE_B`: Operating Vol = $1,053$, Peak = `19:00` (Vol $173$), Median = $84.0$, **PHI = $2.06$**, Low-Activity Hours = $5$, **LAHS = $0.3571$** (5/14)
-- `STORE_C`: Operating Vol = $899$, Peak = `09:00` (Vol $121$), Median = $72.5$, **PHI = $1.67$**, Low-Activity Hours = $4$, **LAHS = $0.2857$** (4/14)
-- `STORE_D`: Operating Vol = $780$, Peak = `13:00` (Vol $145$), Median = $53.5$, **PHI = $2.71$**, Low-Activity Hours = $4$, **LAHS = $0.2857$** (4/14)
-
-### 100K Local Spark Spatial Benchmark (Run 1)
-To evaluate the local execution performance and memory footprint of the Apache Sedona spatial containment engine on a single developer workstation, a **100,000-record local Spark spatial benchmark** was executed on 2026-11-25 under strict telemetry monitoring:
-- **Volume & Entities**: 100,000 synthetic mobility records across 5,000 simulated devices (seed `42`).
-- **Engine Execution**: Apache Sedona 1.9.1 on PySpark 3.5.9, Java 11.0.33, `local[2]` (single-node local execution), 1536 MB driver heap, 4 shuffle partitions, UTC timezone, Arrow disabled.
-- **Execution Performance**: Total wall-clock time **24.002 seconds**; pipeline execution time **12.701 seconds**.
-- **Spatial Containment Output**: Matched **43,283 catchment memberships** across 4 candidate stores.
-- **Pure-Java Windows Hadoop Shim**: Bypassed Windows native C++ dependencies (`winutils.exe` and `NativeIO$Windows.access0`) via custom in-repo Java class `com.geopulse.hadoop.WindowsLocalFileSystem` without external binary downloads.
-- **Technical Review**: Documented in [reports/MID_PROJECT_TECHNICAL_REVIEW.md](reports/MID_PROJECT_TECHNICAL_REVIEW.md).
-
----
-
-## Repository Structure
-
-```text
-GeoPulse/
-├── .editorconfig                # Universal code formatting rules
-├── .gitattributes               # Line-ending normalization (LF)
-├── .gitignore                   # Multi-tier ignore rules (protects data, target, logs, profiles)
-├── README.md                    # Primary repository documentation & project hub
-├── backend/                     # FastAPI analytics backend service
-│   ├── app/
-│   │   ├── api/endpoints.py     # REST endpoints for stores, KPIs, cannibalization, Kepler
-│   │   ├── config.py            # Environment settings and configuration
-│   │   ├── data_access.py       # DataAccessLayer abstraction (Mock & Snowflake providers)
-│   │   ├── main.py              # FastAPI application entrypoint and middleware
-│   │   └── schemas.py           # Pydantic models for validation and serialization
-│   └── requirements.txt         # Backend service dependencies
-├── data/
-│   ├── processed/               # Processed spatial CSV outputs (local, gitignored)
-│   ├── raw/                     # Raw synthetic mobility CSV observations (local, gitignored)
-│   └── reference/               # Retail candidate locations (synthetic_store_locations.csv)
-├── dbt/
-│   └── geopulse_analytics/      # Complete dbt ELT project
-│       ├── dbt_project.yml      # dbt project configuration and model materializations
-│       ├── README.md            # dbt project documentation and execution instructions
-│       ├── models/
-│       │   ├── staging/         # stg_mobility_pings, stg_store_catchment_memberships
-│       │   ├── intermediate/    # int_store_spatial_states, int_store_pairwise_device_transitions, int_store_memberships_overlap_tagged
-│       │   └── marts/           # 10 production mart SQL models and documentation YAMLs
-│       └── tests/               # 11 singular SQL integration, domain invariant, and reconciliation tests
-├── docs/
-│   ├── DATA_DICTIONARY.md       # Approved spatial bounds, schema contracts, and kinematic rules
-│   ├── PROJECT_CHARTER.md       # Project charter, milestone governance, and scope boundaries
-│   ├── TECHNICAL_OVERVIEW.md    # Technical architecture, component deep-dives, and data models
-│   └── WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md # Production Snowflake deployment runbook & worksheet scripts
-├── frontend/                    # React 18 + Vite 6 Kepler.gl map application
-│   ├── package.json             # Frontend package metadata and dependencies
-│   ├── vite.config.js           # Vite configuration with API proxy
-│   ├── src/
-│   │   ├── App.jsx              # Main dashboard application container
-│   │   ├── components/          # KeplerMap, KPIBanner, StoreTable, OverlapMatrix, TransitionsPanel
-│   │   ├── data/mockData.js     # Bundled verified canonical dataset fixtures
-│   │   └── services/api.js      # Resilient API client with seamless offline fallback
-│   └── test/                    # Frontend component unit tests (Node test runner)
-├── reports/
-│   ├── .pre_week3_baseline_manifest.json # Tracked SHA256 integrity manifest for 70 baseline files
-│   ├── MID_PROJECT_TECHNICAL_REVIEW.md   # Mid-project technical review & 100K local benchmark audit
-│   ├── WEEK1_COMPLETION_REPORT.md        # Consolidated Week 1 foundation & engineering report
-│   └── WEEK2_COMPLETION_REPORT.md        # Consolidated Week 2 spatial analytics & dbt ELT report
-├── scripts/
-│   └── benchmark_100k.py        # 100K local Spark spatial benchmark runner
-├── sql/
-│   └── snowflake/               # Prepared Snowflake DDL & spatial transformation scripts
-│       ├── 001_create_raw_mobility_table.sql
-│       └── 002_create_spatial_mobility_table.sql
-├── src/
-│   ├── config.py                # Bounding box coordinates, geodetic constants, schema contracts
-│   ├── data_generator.py        # Deterministic synthetic mobility trajectory generator engine
-│   ├── data_quality.py          # Data quality validation engine and contract verification
-│   ├── spatial_analysis.py      # Apache Sedona planar projection and 500m buffer join pipeline
-│   ├── retail_mobility_analytics.py   # PySpark retail mobility analytics and baseline generation
-│   └── temporal_mobility_analytics.py # Week 3 temporal mobility, polygon clipping, and metric engine
-├── tests/
-│   ├── test_study_area_spec.py  # Spatial boundary and schema contract unit tests
-│   ├── test_data_generator.py   # Generator kinematics and reproducibility tests
-│   ├── test_data_quality.py     # Schema, boundary, and velocity assertion test suites
-│   ├── test_spatial_analysis.py # Spatial projection, buffer geometry, and membership join tests
-│   ├── test_retail_mobility_analytics.py   # Retail aggregation and reconciliation tests
-│   ├── test_temporal_mobility_analytics.py # Polygon clipping, trajectory sequencing, and metric tests
-│   ├── test_dbt_offline_reconciliation.py  # In-memory DuckDB reconciliation of Snowflake dbt models
-│   └── test_api.py              # FastAPI endpoints and DataAccessLayer unit tests
-└── tools/
-    └── shims/                   # Pure-Java Windows Hadoop filesystem shim
-        ├── WindowsLocalFileSystem.java     # Source shim overriding RawLocalFileSystem
-        ├── TestWindowsLocalFileSystem.java # Standalone 7-stage verification test
-        └── windows-hadoop-shim.jar        # Locally generated, Git-ignored build artifact
 ```
 
 ---
 
-## Running the Application Locally
+## Technology Stack
 
-### 1. Run Python Unit & Reconciliation Tests
-```bash
-python -m pytest tests/
+| Layer | Technologies | Implemented Purpose |
+| :--- | :--- | :--- |
+| **Simulation & QA** | Python 3.12 (Standard Library) | Trajectory simulation (`seed=42`), schema validation, kinematic clamping, reference analytical engine |
+| **Spatial Processing** | PySpark 3.5, Apache Sedona 1.9.1, OpenJDK 11, pure-Java Windows Hadoop shim | `EPSG:4326` -> `EPSG:32643` projection, 32-gon buffering, spatial containment joins (`tools/shims/`) |
+| **Warehouse & ELT** | Snowflake (`GEOPULSE_DB`), dbt Core 1.12.7 / `dbt-snowflake` 1.12.5 | Raw tables (`RAW`), staging/intermediate views & analytical marts (`ANALYTICS`), singular invariant tests |
+| **Offline SQL Parity** | DuckDB (in-memory), `pytest`, Python `unittest` | Executing Snowflake-dialect dbt SQL locally against CSV fixtures to verify 1:1 Python parity |
+| **Backend Service** | FastAPI, Pydantic / `pydantic-settings`, `snowflake-connector-python`, Uvicorn | REST API (`/api/*`), dual `MockDataAccessLayer` / `SnowflakeDataAccessLayer`, OAuth serialization |
+| **Frontend UI** | React 18, Redux, `@kepler.gl/components@3.2.6` (deck.gl / WebGL), Vite 6, Lucide React | 5-layer WebGL geospatial map, token-free Carto DarkMatter basemap, SVG fallback, KPI & overlap tables |
+
+---
+
+## Data Pipeline End-to-End
+
+1. **Raw Telemetry Generation (`10,000` rows):** `src/data_generator.py` generates `10,000` UTC ISO-8601 GPS pings across `500` synthetic devices (`2026-11-16T02:30:07.600Z` to `2026-11-17T01:22:00.701Z`), strictly validated by `src/data_quality.py`.
+2. **Spatial Buffer Join (`4,051` memberships):** `src/spatial_analysis.py` projects points into UTM 43N (`EPSG:32643`) and evaluates `ST_Intersects` against 500 m regular 32-gon catchments around the 4 candidate stores, matching `4,051` `(ping_id, store_id)` records across `3,956` unique pings and `350` unique devices.
+3. **dbt Warehouse Staging (`GEOPULSE_DB.ANALYTICS`):** `stg_mobility_pings` and `stg_store_catchment_memberships` cast UTC `TIMESTAMP_TZ` to local `Asia/Kolkata` (`TIMESTAMP_NTZ`: `2026-11-16 08:00:07.600` to `2026-11-17 06:52:00.701`) and derive `calendar_date`, `hour_of_day`, and diurnal dayparts (`morning`, `afternoon`, `evening`, `night`).
+4. **Trajectory & State Modeling:**
+   - `int_store_spatial_states`: Preserves the full `10,000`-ping universe across all `6` unordered store pairs (`60,000` rows: `ORIGIN_ONLY`, `DEST_ONLY`, `SHARED_PAIR`, `OUTSIDE_PAIR`).
+   - `int_store_pairwise_device_transitions`: Extracts `194` valid directed transitions across `12` ordered pairs using `LEAD(...) IGNORE NULLS` with anomaly hard breaks (`> 15.0 m/s` or simultaneous coordinate conflicts).
+5. **Production Marts & API Serving:** Materializes cannibalization summaries, pairwise overlap, hourly profiles, transitions, and temporal opportunity tables served over `/api/*` by FastAPI to the React/Kepler.gl frontend.
+
+---
+
+## Analytical Methodology & Design Decisions
+
+### 1. 500 m Catchment Buffers (Planar Metric Geometry)
+All buffers are built in **UTM Zone 43N (`EPSG:32643`)** rather than angular degrees (`EPSG:4326`), matching Apache Sedona's 8-segments-per-quadrant 32-sided regular polygon (`N = 32`, `33`-vertex closed ring):
+
+$$A_{32} = 16 \cdot r^2 \cdot \sin\left(\frac{\pi}{16}\right) \approx 780,361.29\text{ m}^2 \quad (r = 500.0\text{ m})$$
+
+### 2. Spatial Intersections (Sutherland-Hodgman Clipping)
+Physical intersection lenses between overlapping catchment 32-gons are computed via exact UTM 43N Sutherland-Hodgman convex polygon clipping (`src/temporal_mobility_analytics.py`) and reprojected to WGS 84 GeoJSON polygons for Kepler.gl visualization. Three candidate store pairs physically intersect (`STORE_A–STORE_B`, `STORE_B–STORE_D`, `STORE_B–STORE_C`); the remaining three pairs are physically disjoint (`0.00 m²`).
+
+### 3. Unique Device Visitation & Multi-Store Exposure
+Each device observed inside at least one catchment (`350` devices) is partitioned cleanly into **single-store exclusive devices** (`216`, `61.71%`) vs. **multi-store exposed devices** observed across $\ge 2$ distinct catchments (`134`, `38.29%`). All denominators use `NULLIF(..., 0)` so undefined ratios remain `NULL` / JSON `null` instead of coercing to zero.
+
+### 4. Pairwise Store Overlap (`GOR`, `DJI`, `DOC`, Active-Hour Overlap)
+- **Geometric Overlap Ratio (`GOR`):** $\text{Area}(A \cap B) / \text{Area}(A \cup B)$.
+- **Device Jaccard Index (`DJI`):** $|D_A \cap D_B| / |D_A \cup D_B|$.
+- **Device Overlap Coefficient (`DOC`):** $|D_A \cap D_B| / \min(|D_A|, |D_B|)$.
+- **Same-Hour Shared Devices:** Evaluates shared devices present in both stores `a` and `b` within the **same operating hour** (`08:00–21:59 IST`), averaged over active shared hours (`mean_hourly_shared_devices`) and peaked via `MAX` (`peak_hourly_shared_devices`).
+
+### 5. Temporal Transitions (`PCTR`, Median Duration, Speed)
+Directed migrations $A \to B$ require departure from the last consecutive `ORIGIN_ONLY` observation and arrival at the earliest eligible `DEST_ONLY` observation within `60` minutes without intervening anomaly breaks (`step speed > 15.0 m/s` or simultaneous teleportation). **Pairwise Catchment Transition Rate (`PCTR`)** evaluates distinct qualifying origin devices across `15 m`, `30 m`, and `60 m` windows (`0 <= U_15m <= U_30m <= U_60m <= N_orig`). Transit duration reports exact `median_transit_minutes` (never mislabeled as mean).
+
+### 6. Temporal Opportunity (`PHI`, `LAHS`) & Scientific Guardrails
+**Peak Hour Index (`PHI`)** compares peak hourly pings to the 14-hour median (`08:00–21:59 IST`, earliest-hour tie breaking, zero-median `NULL` guard); **Low-Activity Hour Share (`LAHS`)** measures the fraction of operating hours strictly below `50%` of the store median. Composite "Conversion Readiness Score" (`CRS`) metrics remain permanently excluded due to the absence of POS transaction data.
+
+---
+
+## Dashboard Visualization Overview
+
+> No image screenshots are committed in this repository; live interactive renders are produced locally when running the dashboard UI.
+
+The React frontend ([frontend/](frontend/)) exposes two switchable geospatial engines sharing unified store filters, layer checkboxes, and dynamic IST window formatting:
+
+- **Official Kepler.gl v3.2.6 Engine ([KeplerGlMap.jsx](frontend/src/components/KeplerGlMap.jsx)):** Renders `candidate_stores` (`PointLayer` with permanent dual `textLabel` pills for `STORE_A`–`STORE_D` and store names), `store_catchments` (`500 m` 32-gons), `overlap_lens` (all `3` intersecting lenses), `directed_transitions` (`12` directional corridors), and `mobility_observations` over a token-free **Carto DarkMatter** basemap (falling back transparently to Kepler's built-in `no_map` offline style if tiles cannot load). Selecting a store focuses secondary layers while retaining store markers/labels for arc-endpoint context.
+- **SVG Topology Fallback ([CustomSvgMap.jsx](frontend/src/components/CustomSvgMap.jsx)):** Planar projection canvas with anti-overlap pill labels (`STORE_B` offset below its marker opposite `STORE_D`), zoom/pan controls, dynamic overlap lenses, and tooltips displaying observed store visitor counts (`distinct_devices_store`) and catchment radii (`500 m`).
+
+---
+
+## Verified Results & Reference Metrics
+
+### Canonical 10,000-Ping Dataset (`geopulse_synthetic_v1`, Seed `42`)
+
+| Metric Scope | Entity | Verified Values |
+| :--- | :--- | :--- |
+| **Network Summary** (`fct_network_cannibalization_summary`) | Study Area (`GEOPULSE_STUDY_AREA`) | `350` distinct devices in catchments · `216` single-store (`61.71%`) · `134` multi-store (`38.29%`) · Window: `16 Nov 2026, 8:00 AM – 17 Nov 2026, 6:52 AM IST` |
+| **Store Breakdown** (`fct_store_cannibalization_analysis`) | `STORE_A` / `STORE_B` / `STORE_C` / `STORE_D` | Devices: `146` / `146` / `127` / `105` · Multi-store %: `44.52%` / `74.66%` / `55.12%` / `60.95%` |
+| **Intersecting Pair** (`fct_store_pairwise_overlap`) | `STORE_A – STORE_B` | Lens Area `29,518.22 m²` · GOR `0.0193` · Shared Devices `56` · DJI `0.2373` · DOC `0.3836` · Shared Lens Pings `60` · Mean/Peak Hourly Shared `4.33` / `9` |
+| **Intersecting Pair** (`fct_store_pairwise_overlap`) | `STORE_B – STORE_D` | Lens Area `23,003.02 m²` · GOR `0.0150` · Shared Devices `40` · DJI `0.1896` · DOC `0.3810` · Shared Lens Pings `19` · Mean/Peak Hourly Shared `3.18` / `6` |
+| **Intersecting Pair** (`fct_store_pairwise_overlap`) | `STORE_B – STORE_C` | Lens Area `16,111.54 m²` · GOR `0.0104` · Shared Devices `50` · DJI `0.2242` · DOC `0.3937` · Shared Lens Pings `16` · Mean/Peak Hourly Shared `4.30` / `7` |
+| **Disjoint Pairs** (`fct_store_pairwise_overlap`) | `A–C` / `A–D` / `C–D` | Lens Area `0.00 m²` · GOR `0.0000` · Shared Lens Pings `0` · Shared Devices `17` / `20` / `19` (non-concurrent corridor visits) |
+| **Cross-Catchment Transitions** (`194` total across `12` pairs) | Top pair (`STORE_B -> STORE_A`) | `26` transitions · `PCTR_60m = 0.1781` · Median transit `12.66 min` (`STORE_A -> STORE_B`: `23` transitions, `PCTR_60m = 0.1575`) |
+| **Temporal Opportunity** (`08:00–21:59 IST`) | `STORE_A`..`STORE_D` | PHI: `2.43` / `2.06` / `1.67` / `2.71` · LAHS: `0.2857` / `0.3571` / `0.2857` / `0.2857` |
+
+### 100K Local Workstation Spatial Benchmark (`Run 1` — Explicitly Scoped)
+
+Executed `2026-11-25` via `scripts/benchmark_100k.py` ([MID_PROJECT_TECHNICAL_REVIEW.md](reports/MID_PROJECT_TECHNICAL_REVIEW.md)):
+
+- **Workload & Runtime:** `100,000` synthetic pings (`5,000` devices, seed `42`) processed on a **single-node local workstation** using PySpark `3.5.9` + Apache Sedona `1.9.1` (`local[2]`, Java 11, `1,536 MB` heap, custom pure-Java Hadoop shim `tools/shims/`).
+- **Measured Output:** Total wall-clock time **`24.002 s`** (`12.701 s` pipeline execution); matched **`43,283` catchment memberships** across **`42,105` distinct matched pings** and **`3,631` distinct matched devices** (`Peak Java Worker RSS: 894.09 MB`).
+- **Scope Boundary:** This benchmark measured local spatial containment join throughput only (`store_catchments`, `store_catchment_memberships`, `store_catchment_summary`); it did **not** load 100K data into Snowflake, execute 100K dbt marts, or validate distributed multi-node / million-record clusters.
+
+---
+
+## Installation & Execution (Windows)
+
+### Prerequisites
+- **Python 3.12+** (backend/analytics packages used in repo: `fastapi`, `uvicorn`, `pydantic`, `pydantic-settings`, `duckdb`, `pytest`, `httpx`, `snowflake-connector-python`; `pyspark==3.5.x` + OpenJDK 11 only needed if re-running Sedona spatial jobs)
+- **Node.js 20+ / npm** (for React + Vite frontend)
+- *(Optional for live cloud mode)* Snowflake account access + `dbt-snowflake`
+
+### 1. Environment Configuration
+Copy [.env.example](.env.example) to `.env` in the repository root. By default, `DATA_SOURCE_MODE=mock` runs completely offline without cloud credentials:
+
+```powershell
+Copy-Item .env.example .env
 ```
-Expected output: **232 passed** (0 failures, 0 errors).
 
-### 2. Run Offline dbt Compilation / Parsing
-```bash
-cd dbt/geopulse_analytics
-dbt parse
+To connect to live Snowflake instead, set `DATA_SOURCE_MODE=snowflake` along with `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_AUTHENTICATOR`, `SNOWFLAKE_ROLE`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE`, and `SNOWFLAKE_SCHEMA` inside `.env`.
+
+### 2. Install Frontend Dependencies
+
+```powershell
+npm.cmd --prefix frontend install
 ```
-Expected output: **15 models, 2 sources, 179 tests (11 singular, 168 generic)**, exit code 0.
 
-### 3. Start Backend Analytics API
-```bash
-# Starts FastAPI backend on http://127.0.0.1:8000
+### 3. Start Backend API (`127.0.0.1:8000`)
+
+```powershell
 uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
-Interactive OpenAPI documentation will be accessible at `http://127.0.0.1:8000/docs`.
 
-### 4. Run Frontend Unit Tests & Build
-```bash
-cd frontend
-node --test test/components.test.js
-npm run build
-```
-Expected output: **5 tests passed**, production bundle built cleanly into `frontend/dist/`.
+- OpenAPI Docs: `http://127.0.0.1:8000/docs`
+- Health Check: `http://127.0.0.1:8000/api/health`
 
-### 5. Launch Frontend Dashboard
-```bash
-cd frontend
-npm run dev
+### 4. Start Frontend Dashboard (`localhost:3000`)
+
+In a second terminal (`frontend/vite.config.js` configures port `3000` and proxies `/api` requests to `http://127.0.0.1:8000`):
+
+```powershell
+npm.cmd --prefix frontend run dev
 ```
-Open `http://localhost:5173` in your browser. The application automatically connects to the backend or falls back to bundled canonical fixtures if the backend is stopped.
+
+Open **`http://localhost:3000/`** in your browser. Note that if the backend is unreachable or Snowflake authentication fails, the dashboard displays an honest error state instead of silently masquerading mock fixtures as live data.
+
+*(For Snowflake DDL setup and dbt deployment steps, see [docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md](docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md).)*
 
 ---
 
-## Data Privacy and Synthetic Data Disclaimer
+## Testing and Validation
+
+All verification commands below were executed on Windows after final edits:
+
+### 1. Python Unit, API & DuckDB SQL Reconciliation Tests (`241 passed`)
+
+*(Set `DATA_SOURCE_MODE=mock` in PowerShell so `test_health_endpoint` asserts offline mock mode cleanly even if `.env` targets Snowflake.)*
+
+```powershell
+$env:DATA_SOURCE_MODE = 'mock'
+python -m pytest tests/
+```
+
+| Test Suite | Passed | Scope |
+| :--- | :---: | :--- |
+| `tests/test_study_area_spec.py` | 9 | Bounding box, WGS 84 / UTM contracts, schema constants |
+| `tests/test_data_generator.py` | 20 | Kinematic speeds, diurnal windows, seed `42` determinism |
+| `tests/test_data_quality.py` | 36 | CSV contract enforcement, duplicate/boundary/velocity checks |
+| `tests/test_spatial_analysis.py` | 58 | Planar UTM projection, 32-gon buffering, Sedona membership parity |
+| `tests/test_retail_mobility_analytics.py` | 53 | IST dayparts & Week 2 PySpark aggregations |
+| `tests/test_temporal_mobility_analytics.py` | 23 | Polygon clipping, 194 transitions, cannibalization, hourly parity |
+| `tests/test_dbt_offline_reconciliation.py` | 22 | In-memory DuckDB parity for all Snowflake dbt marts & singular invariants |
+| `tests/test_api.py` | 20 | FastAPI endpoints, Pydantic contracts, OAuth/Snowflake DAL mocking |
+| **Total Python Tests** | **241** | **0 failures** |
+
+### 2. Frontend Unit, Kepler.gl Integration & Production Build
+
+```powershell
+node frontend/test/components.test.js
+node frontend/test/kepler_integration.test.js
+npm.cmd --prefix frontend run build
+```
+
+- `frontend/test/components.test.js`: **7/7 passed** (data fixtures, dynamic `IST`/`UTC` observation-window formatting, branding & typography checks)
+- `frontend/test/kepler_integration.test.js`: **13/13 passed** (Kepler.gl v3.2.6 Redux store, 5 GeoJSON ingestion, Carto `dark-matter` & `no_map` fallback, permanent `textLabel` & tooltip config, focus context retention)
+- `npm.cmd --prefix frontend run build`: **Exit code `0`** (Vite `v6.4.6`, `8,682` modules transformed into `frontend/dist/`)
+
+### 3. Warehouse & Offline dbt Verification
+
+- **Live Snowflake dbt validation** (`dbt/geopulse_analytics/target/run_results.json`, `2026-11-30T16:10:01Z`): **`104` scoped dbt tests passed** (`0` failures) in `GEOPULSE_DB.ANALYTICS`.
+- **Offline dbt parse:**
+  ```powershell
+  dbt parse --project-dir dbt/geopulse_analytics
+  ```
+
+---
+
+## Data Provenance & Synthetic Data Disclaimer
 
 > [!IMPORTANT]
-> **Zero Personally Identifiable Information (PII) Guarantee**
+> **100% Synthetic Telemetry (`geopulse_synthetic_v1`) — Zero Personal Data**
 >
-> All mobility observations, device identifiers, coordinate sequences, and dwell events utilized within the GeoPulse platform are **100% synthetically simulated**.
-> - No real-world consumer telecommunication records, GPS tracking feeds, or Mobile Advertising IDs (MAIDs) are collected, processed, or persisted.
-> - Simulated trajectories are synthesized algorithmically using geometric bounding envelopes, heuristic speed clamping, and dwell anchoring (`seed=42`).
-> - **Engineering Choice Disclaimer**: While this synthetic approach completely eliminates personal data collection by design, it represents an engineering architectural choice and does not constitute an automatic statutory certification under privacy regulations.
+> All GPS pings, UUID identifiers, candidate store coordinates (`STORE_A`–`STORE_D`), and derived mobility metrics in GeoPulse are **100% synthetically simulated** (`seed=42`). No consumer GPS feeds, telecom records, or Mobile Advertising IDs (MAIDs) are collected, stored, or processed. Candidate store overlap and cross-catchment transitions represent **hypothetical spatial co-presence** only—they do **not** measure actual customer store entry, purchasing behavior, brand switching, commercial cannibalization, or revenue impact.
 
 ---
 
-## Project Limitations and Analytical Disclaimers
+## Known Limitations & Scope Separation (Week 3 vs. Week 4)
 
-To maintain academic and professional standards, the following technical constraints apply:
+### Technical Limitations (Week 3 Baseline)
+1. **Planar Radius vs. Pedestrian Routing:** Catchments use `500 m` straight-line Euclidean buffers (`EPSG:32643`) rather than street-network walking distance or barrier-aware travel times.
+2. **Spatial Proximity vs. Store Visit:** Presence within a `500 m` polygon does not distinguish indoor retail entry from passersby on adjacent roads.
+3. **Modeled Operating Window:** Hourly opportunity (`PHI`/`LAHS`) and active-hour shared metrics assume a `14`-hour operating schedule (`08:00–21:59 IST`), whereas the full observed synthetic trajectory dataset spans `22h 52m` (`16 Nov 2026, 8:00 AM – 17 Nov 2026, 6:52 AM IST`).
+4. **No Point-of-Sale Data:** Revenue, basket value, and conversion scoring (`CRS`) are excluded.
+5. **Workstation Benchmark Scope:** 100K testing evaluated single-node Spark `local[2]` containment joins, not cloud cluster autoscaling or million-row end-to-end ELT.
 
-1. **Synthetic Nature of Mobility Data**: The 10,000 observations and 500 devices were generated using GeoPulse's kinematic generator (`geopulse_synthetic_v1`, seed `42`). Observations represent simulated trajectories along synthetic corridors; they do not reflect actual human foot-traffic, GPS telemetry from smartphones, or telecom CDR records.
-2. **Hypothetical Retail Candidates**: Stores A, B, C, and D are synthetic coordinate pairs within Indiranagar, Bengaluru. They do not correspond to registered commercial entities, real coffee shops, or verified street addresses.
-3. **Spatial Proximity vs. Commercial Footfall**: Catchment membership signifies geometric presence within a 500-metre radius of a candidate store point. A membership record indicates spatial proximity only; it does **not** indicate an actual commercial store visit, physical indoor entry, lingering dwell, or retail transaction.
-4. **Catchment Overlap vs. Store Cannibalization**: Multi-catchment observations represent overlapping spatial buffers, not customer brand switching, shared customer loyalty, or commercial cannibalization.
-5. **Planar Displacement vs. Street Network Distance**: Distances are evaluated as planar straight-line displacement in UTM Zone 43N (`EPSG:32643`). They do not account for street network walking paths, physical obstacles, or pedestrian walking-time isochrones.
-6. **Operating Window Assumption**: The 14-hour operating window (08:00–21:59 IST) evaluated for temporal metrics is an **analytical modeling assumption**, not an empirically verified retail operating schedule.
-7. **Exclusion of Conversion Readiness Score (CRS)**: Metrics claiming to predict purchase conversion or commercial intent from GPS trajectories are permanently excluded from this project due to the complete absence of transactional point-of-sale data.
-8. **Benchmark Scope**: The 100K benchmark was a single-node workstation benchmark executed using Apache Sedona on PySpark in `local[2]` mode; it evaluated spatial containment join performance and is not a distributed multi-node cluster demonstration.
-9. **Offline Validation vs. Live Deployment**: The Week 3 dbt models and marts are fully validated offline against local fixtures via DuckDB; live remote execution on Snowflake is documented in the deployment runbook and requires separate cloud credentials and authorization.
-
----
-
-## Current Project Status
-
-- **Overall Status**: **Weeks 1, 2 & 3 Complete (Full Stack Validated)**
-- **Milestone Progress**:
-  - [x] **Repository Foundation**: Git configuration, governance, `.editorconfig`, `.gitignore`, `.gitattributes`, [docs/PROJECT_CHARTER.md](docs/PROJECT_CHARTER.md), [docs/TECHNICAL_OVERVIEW.md](docs/TECHNICAL_OVERVIEW.md)
-  - [x] **Week 1 (Synthetic Telemetry & Snowflake Foundation)**: [reports/WEEK1_COMPLETION_REPORT.md](reports/WEEK1_COMPLETION_REPORT.md)
-    - [x] Mobility data specification and contract assertions (`src/config.py`, `docs/DATA_DICTIONARY.md`, `tests/test_study_area_spec.py`)
-    - [x] Deterministic trajectory generator (`src/data_generator.py`, `tests/test_data_generator.py`, 10,000 pings, seed `42`)
-    - [x] Independent data quality validation engine (`src/data_quality.py`, `tests/test_data_quality.py`, 36 tests)
-    - [x] Snowflake DDL and spatial tables (`sql/snowflake/`, `RAW_MOBILITY_PINGS`, `STG_SPATIAL_MOBILITY_PINGS`)
-  - [x] **Week 2 (Spatial Analytics & Snowflake dbt ELT)**: [reports/WEEK2_COMPLETION_REPORT.md](reports/WEEK2_COMPLETION_REPORT.md)
-    - [x] Apache Sedona planar projection (UTM 43N) and 500m buffer join (`src/spatial_analysis.py`, 4,051 memberships)
-    - [x] PySpark retail mobility analytics engine (`src/retail_mobility_analytics.py`, 4 baseline datasets)
-    - [x] Snowflake dbt ELT project (`dbt/geopulse_analytics/`, 2 views, 4 mart tables)
-    - [x] Automated test suite: 176 Python tests + 65 dbt tests
-    - [x] 100% exact numerical metric reconciliation between PySpark baseline and Snowflake tables
-  - [x] **Mid-Project Milestone & 100K Local Spark Spatial Benchmark**: [reports/MID_PROJECT_TECHNICAL_REVIEW.md](reports/MID_PROJECT_TECHNICAL_REVIEW.md)
-    - [x] Windows Hadoop NativeIO resolution via pure-Java filesystem shim (`tools/shims/`)
-    - [x] 100K local Spark spatial containment benchmark (Run 1: 24.002s wall-clock, 43,283 memberships)
-    - [x] Real-time memory profiling via Win32 ctypes and psutil dual telemetry
-    - [x] Comprehensive mid-project technical review and academic originality audit
-  - [x] **Week 3 (Temporal Mobility Analytics, Trajectory Sequencing & Retail Marts)**:
-    - [x] Deterministic Python temporal mobility engine (`src/temporal_mobility_analytics.py`, 23 tests)
-    - [x] dbt staging & intermediate trajectory models (`stg_mobility_pings`, `int_store_spatial_states`, `int_store_pairwise_device_transitions`)
-    - [x] dbt production marts (`fct_store_pairwise_overlap`, `fct_store_pairwise_hourly_overlap`, `fct_store_cross_catchment_transitions`, `fct_store_temporal_opportunity`)
-    - [x] In-memory DuckDB offline SQL reconciliation suite (`tests/test_dbt_offline_reconciliation.py`, 22 tests)
-    - [x] Production Snowflake deployment runbook & worksheet setup script ([docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md](docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md))
-    - [x] 70-file historical baseline SHA256 integrity manifest ([reports/.pre_week3_baseline_manifest.json](reports/.pre_week3_baseline_manifest.json))
-  - [x] **Week 3 Final Completion (Official Requirements 1 & 2)**:
-    - [x] **Cannibalization Logic (Official Requirement 1)**: dbt SQL models `fct_store_cannibalization_analysis` & `fct_network_cannibalization_summary`, tracking unique DeviceIDs over time, determining devices visiting multiple stores, and computing exact cannibalization percentage ($38.29\%$ multi-store devices).
-    - [x] **Cannibalization Invariant Tests**: Singular tests asserting partition exactness ($216 + 134 = 350$) and metric bounds.
-    - [x] **FastAPI Analytics Backend**: Secure REST API service in `backend/app/` with clean DataAccessLayer (Mock & Snowflake) and isolated credentials.
-    - [x] **Authentic Kepler.gl Geospatial Map UI (Official Requirement 2)**: Official `kepler.gl` (v3.2.6) component mounted in Redux with official reducers and middleware, dual-mode UI with deterministic SVG fallback, rendering candidate stores, 500m catchments (32-gons), overlap lenses ($29,518\text{ m}^2$), directed transition arcs, and interactive KPI tables.
-    - [x] **Full-Stack Verification**: 232 pytest unit tests, 11 UI unit and Kepler.gl integration tests, clean Vite production build.
-  - [ ] **Week 4 (Planned Future Extension)** — Advanced Dwell-Time Clustering & Walking-Network Isochrone Modeling
-  - [ ] **Week 5/6 (Planned Future Extension)** — Apache Airflow Production Pipeline Orchestration
+### Scope Separation
+- **Implemented (Weeks 1–3):** Deterministic telemetry simulation & QA, PySpark/Sedona spatial joins, pure-Java Windows Hadoop shim, 100K local benchmark, Python reference temporal engine, Snowflake + dbt models (`GEOPULSE_DB.ANALYTICS`), DuckDB SQL parity suite, FastAPI backend (`mock` / `snowflake` OAuth), and React + Kepler.gl dashboard.
+- **Planned Future Extensions (Week 4+ — Not Started):** OpenStreetMap / OSRM pedestrian walking-network isochrones, spatial dwell clustering refinement, and Apache Airflow DAG orchestration with automated SLA monitoring.
 
 ---
 
-## License
+## Repository Structure & Development Notes
 
-The license for this project has not yet been selected. All rights are reserved until an open-source or permissive software license is formally designated.
+```text
+geopulse-hyperlocal-retail-mobility-analytics/
+├── .env.example                            # Environment variable template (no real credentials)
+├── .editorconfig                           # Shared formatting rules
+├── .gitattributes                          # LF line-ending normalization
+├── .gitignore                              # Excludes .env, .venv*, node_modules, dist, data/raw|processed, logs, target
+├── README.md                               # Project documentation & release overview
+├── backend/
+│   └── app/
+│       ├── api/endpoints.py                # FastAPI /api/* routes
+│       ├── config.py                       # Pydantic settings & Snowflake OAuth config
+│       ├── data_access.py                  # MockDataAccessLayer & SnowflakeDataAccessLayer
+│       ├── main.py                         # FastAPI app, CORS & /api/health
+│       └── schemas.py                      # API response Pydantic models
+├── data/
+│   ├── reference/synthetic_store_locations.csv # Canonical 4 store coordinates
+│   ├── raw/                                # Local generated CSVs (gitignored except .gitkeep)
+│   └── processed/                          # Local Spark outputs (gitignored except .gitkeep)
+├── dbt/
+│   └── geopulse_analytics/
+│       ├── dbt_project.yml                 # dbt project configuration
+│       ├── README.md                       # dbt module notes
+│       ├── models/                         # staging, intermediate & marts SQL + schema YAMLs
+│       └── tests/                          # Singular SQL domain invariant tests
+├── docs/
+│   ├── DATA_DICTIONARY.md                  # Data contracts, bounds & kinematic rules
+│   ├── PROJECT_CHARTER.md                  # Scope & governance
+│   ├── TECHNICAL_OVERVIEW.md               # Architecture, ER diagram & formulas
+│   └── WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md # Snowflake DDL, COPY INTO & deployment guide
+├── frontend/
+│   ├── index.html                          # Web app shell
+│   ├── package.json                        # React 18, Redux, @kepler.gl/* 3.2.6, Vite 6
+│   ├── vite.config.js                      # Port 3000 + /api proxy to 127.0.0.1:8000
+│   ├── src/
+│   │   ├── App.jsx                         # Root dashboard, error handling & footer
+│   │   ├── store.js                        # Redux store with keplerGlReducer & Carto style
+│   │   ├── index.css                       # Dark-theme typography & utility styles
+│   │   ├── components/                     # Header, KPIBanner, FilterBar, KeplerMap, KeplerGlMap, CustomSvgMap, StoreTable, OverlapMatrix, TransitionsPanel
+│   │   ├── data/mockData.js                # Canonical frontend reference fixtures
+│   │   ├── services/api.js                 # Typed fetch wrapper for /api/*
+│   │   └── utils/                          # mapHelpers.js & formatters.js
+│   └── test/
+│       ├── components.test.js              # Component, branding, CSS & formatter unit tests (7 tests)
+│       └── kepler_integration.test.js      # Kepler.gl Redux, layers, labels & tooltip tests (13 tests)
+├── reports/
+│   ├── .pre_week3_baseline_manifest.json   # SHA-256 baseline integrity manifest
+│   ├── MID_PROJECT_TECHNICAL_REVIEW.md     # Weeks 1–2 review & 100K benchmark audit
+│   ├── WEEK1_COMPLETION_REPORT.md          # Week 1 milestone summary
+│   ├── WEEK2_COMPLETION_REPORT.md          # Week 2 milestone summary
+│   └── WEEK3_COMPLETION_REPORT.md          # Week 3 implementation & remediation evidence
+├── scripts/
+│   └── benchmark_100k.py                   # Single-node 100K local Spark spatial benchmark
+├── sql/snowflake/                          # Base Snowflake DDL templates
+├── src/                                    # Core Python simulation, QA, Sedona & temporal engines
+├── tests/                                  # Python unit, API & DuckDB SQL parity tests (241 tests)
+└── tools/shims/                            # Pure-Java Windows Hadoop filesystem shim
+```
+
+### Development Notes
+- Keep `.env`, `.venv/`, `.venv-backend/`, `frontend/dist/`, and `data/raw/`/`data/processed/` files untracked when preparing commits.
+- Because `frontend/vite.config.js` aliases `kepler.gl` to `@kepler.gl/components/dist/index.js` and proxies `/api` to port `8000`, run both the backend (`8000`) and Vite (`3000`) during local development.
 
 ---
 

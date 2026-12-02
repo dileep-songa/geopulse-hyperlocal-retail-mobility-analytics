@@ -53,10 +53,10 @@ flowchart TD
     end
 
     subgraph S6 ["6. Application & Visualization Layer (Implemented — Week 3)"]
-        DBT_M5 --> BE["FastAPI Analytics Backend<br/><code>backend/app/</code><br/>Clean DataAccessLayer (Mock + Snowflake)"]
+        DBT_M5 --> BE["FastAPI Analytics Backend<br/><code>backend/app/</code><br/>DataAccessLayer: Mock & Genuine Snowflake Live (OAUTH_AUTHORIZATION_CODE)"]
         DBT_M6 --> BE
         DBT_M1 --> BE
-        BE --> FE["React + Kepler.gl Map UI<br/><code>frontend/</code><br/>Interactive Catchment & Cannibalization Visualizer"]
+        BE --> FE["React + Kepler.gl Map UI<br/><code>frontend/</code><br/>Interactive Catchment & Cannibalization Visualizer<br/>Dual-mode: Official Kepler.gl 3.2.6 & SVG Topology"]
     end
 
     subgraph S7 ["7. Planned Future Extensions (Not Started)"]
@@ -110,7 +110,7 @@ Snowflake serves as the centralized cloud analytical data warehouse:
 - **Warehouse Architecture**:
   - Database: `GEOPULSE_DB`
   - Warehouse: `COMPUTE_WH`
-  - Schemas: `RAW` (landing tables), `STAGING` (spatial preparation), `INTERMEDIATE` (trajectory models), `MARTS` (production marts).
+  - Schemas: `RAW` (landing tables `RAW_MOBILITY_PINGS`, `RAW_STORE_CATCHMENT_MEMBERSHIPS`) and `ANALYTICS` (deployed dbt target schema for staging views, intermediate views, and mart tables; prepared DDL scripts in `sql/snowflake/` and runbook templates also illustrate `STAGING`/`MARTS` naming).
 - **Week 1 Ingestion Foundation**:
   - `RAW_MOBILITY_PINGS`: Ingestion table for 10,000 raw observations.
   - `STG_SPATIAL_MOBILITY_PINGS`: Enriches raw pings with native Snowflake `GEOGRAPHY` point objects using `ST_MAKEPOINT(longitude, latitude)`.
@@ -211,9 +211,9 @@ $$\text{exclusive\_device\_percentage} = 100 \times \frac{\text{exclusive\_devic
 
 ### 2.5 Secure FastAPI Analytics Backend & Data Access Layer (Implemented — Week 3)
 To bridge Snowflake analytical marts with the interactive web frontend securely without exposing database credentials to the client browser, GeoPulse implements a high-performance Python FastAPI service (`backend/app/`):
-- **Controlled Data Access Layer (`backend/app/data_access.py`)**: Abstract base class `DataAccessLayer` defines the contract for stores, KPIs, cannibalization, overlap matrices, cross-catchment transitions, and Kepler GeoJSON datasets.
-  - `MockDataAccessLayer`: In-memory provider reading canonical verified fixtures from `data/`, ensuring 100% functionality offline without remote credentials.
-  - `SnowflakeDataAccessLayer`: Production provider utilizing `snowflake-connector-python` with connection pooling, structured queries, and parameter sanitization.
+- **Controlled Data Access Layer (`backend/app/data_access.py`)**: Abstract base class `DataAccessLayer` defines the contract for stores, KPIs, cannibalization, overlap matrices, cross-catchment transitions, hourly activity, and Kepler GeoJSON datasets.
+  - `MockDataAccessLayer`: Offline provider serving verified canonical Week 3 metrics alongside store coordinates and hourly CSV fixtures from `data/`.
+  - `SnowflakeDataAccessLayer`: Production provider utilizing `snowflake-connector-python` (`OAUTH_AUTHORIZATION_CODE` by default, read-only role `GEOPULSE_READ_ONLY`, `client_store_temporary_credential=False`) with connection reuse and structured parameterized queries.
 - **Security & Secret Isolation**: Cloud credentials (`SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_PASSWORD`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE`, `SNOWFLAKE_SCHEMA`) reside strictly server-side in environment variables or `.env` files. The frontend receives zero credentials or raw connection strings.
 - **Validation & Endpoints (`backend/app/api/endpoints.py`)**: All query parameters validated with Pydantic schemas. Includes endpoints:
   - `GET /api/health`: Service health and active data provider status.
@@ -231,22 +231,22 @@ A modern, responsive React 18 and Redux application (`frontend/`) visualizes hyp
 - **Official Kepler.gl Component (`frontend/src/components/KeplerGlMap.jsx`)**:
   - Genuine Kepler.gl component (`KeplerGl` via `@kepler.gl/components@3.2.6`) mounted inside Redux.
   - Redux store (`frontend/src/store.js`) configured with official `keplerGlReducer` (`@kepler.gl/reducers`) and `enhanceReduxMiddleware`.
-  - Dispatches `wrapTo('geopulse_map', addDataToMap(...))` on mount with 5 structured GeoJSON FeatureCollections (`candidate_stores`, `store_catchments`, `overlap_lens`, `directed_transitions`, and `mobility_observations`).
-  - Renders hardware-accelerated WebGL / deck.gl geospatial layers centered over Indiranagar, Bengaluru ($12.98^\circ\text{N}, 77.64^\circ\text{E}$).
+  - Dispatches `wrapTo('geopulse_map', addDataToMap(...))` on mount (and `replaceDataInMap(...)` on filter changes) with 5 structured GeoJSON FeatureCollections (`candidate_stores`, `store_catchments`, `overlap_lens`, `directed_transitions`, and `mobility_observations`).
+  - Renders hardware-accelerated WebGL / deck.gl geospatial layers over a token-free **Carto DarkMatter** basemap (`no_map` offline fallback) centered over Indiranagar, Bengaluru ($12.979^\circ\text{N}, 77.640^\circ\text{E}$, zoom `13.4`), with permanent `PointLayer` store labels (`STORE_A`–`STORE_D` and store names) and curated hover tooltips.
 - **Dual-Mode Container (`frontend/src/components/KeplerMap.jsx`)**:
   - Live mode switcher allowing immediate toggle between the official Kepler.gl WebGL canvas and a deterministic planar vector topology map (`CustomSvgMap.jsx`).
 - **Deterministic SVG Vector Topology Fallback (`frontend/src/components/CustomSvgMap.jsx`)**:
-  - Mathematical planar coordinate projection for Indiranagar, Bengaluru ($12.96\text{--}12.98^\circ\text{N}$, $77.63\text{--}77.65^\circ\text{E}$) for headless or non-GPU environments.
-  - 4 candidate stores rendered with distinct color-coded pins, radar pulse halos, and interactive hover tooltips.
+  - Mathematical planar coordinate projection for Indiranagar, Bengaluru ($12.970\text{--}12.992^\circ\text{N}$, $77.625\text{--}77.655^\circ\text{E}$) for headless or non-GPU environments.
+  - 4 candidate stores rendered with distinct color-coded pins, non-overlapping permanent pill labels (`STORE_B` positioned below pin opposite `STORE_D`), pulse halos, and structured hover tooltips (visitor count and catchment radius where available).
   - 500-metre regular 32-gon catchment buffers rendered with semi-transparent fills and crisp borders.
-  - Geometric overlap lens rendered with high-contrast hatching/highlighting ($29,518.22\text{ m}^2$ between STORE_A and STORE_B).
+  - All 3 intersecting physical overlap lenses rendered (`STORE_A–B`: $29,518.22\text{ m}^2$, `STORE_B–D`: $23,003.02\text{ m}^2$, `STORE_B–C`: $16,111.54\text{ m}^2$).
   - Directed cross-catchment transition arcs rendered with directional arrowheads and proportional stroke weights.
   - Interactive map controls (pan, zoom $\pm$, reset view) and floating layer visibility legend.
-- **Analytical KPI Banner (`frontend/src/components/KPIBanner.jsx`)**: Displays total observed devices (350), multi-store devices (134, 38.29%), single-store devices (216, 61.71%), and observation time window.
+- **Analytical KPI Banner (`frontend/src/components/KPIBanner.jsx`)**: Displays total observed devices (350), multi-store devices (134, 38.29%), single-store devices (216, 61.71%), and dynamically formatted IST observation window (`16 Nov 2026, 8:00 AM – 17 Nov 2026, 6:52 AM IST` via `frontend/src/utils/formatters.js`).
 - **Multi-Store Cannibalization Breakdown (`frontend/src/components/StoreTable.jsx`)**: Interactive table showing device counts, exclusive vs. multi-store visits, and visual multi-store percentage progress bars.
 - **Pairwise Overlap Matrix (`frontend/src/components/OverlapMatrix.jsx`)**: Detailed table comparing GOR, DJI, DOC, PCTR, and lens area across all store pairs.
-- **Directed Transitions Feed (`frontend/src/components/TransitionsPanel.jsx`)**: Ordered cross-catchment transit metrics (transit duration, kinematic speed, 15m/30m/60m PCTR).
-- **Resilient UI Architecture**: Includes `ErrorBoundary.jsx`, `LoadingSpinner.jsx`, and `api.js` client with automatic fallback to bundled mock data when the backend service is offline.
+- **Directed Transitions Feed (`frontend/src/components/TransitionsPanel.jsx`)**: Ordered cross-catchment transit metrics (`median_transit_minutes`, kinematic speed, 15m/30m/60m PCTR).
+- **Resilient UI Architecture**: Includes `ErrorBoundary.jsx`, `LoadingSpinner.jsx`, and `api.js` client that surfaces backend/Snowflake unavailability explicitly via `/api/health` and HTTP error states rather than silently masking failures with mock data.
 
 #### Exclusion of Conversion Readiness Score (CRS)
 The unapproved composite metric "Conversion Readiness Score" (CRS) is **permanently excluded** from all models and documentation. Without transactional point-of-sale data, asserting commercial purchase intent from synthetic GPS telemetry is scientifically indefensible.
@@ -367,27 +367,24 @@ erDiagram
 
     FCT_STORE_CANNIBALIZATION_ANALYSIS {
         varchar store_id PK
-        int total_store_devices
-        int exclusive_devices
-        int multi_store_devices
-        number multi_store_visit_percentage
-        number exclusive_device_percentage
-        int devices_visiting_1_store
-        int devices_visiting_2_stores
-        int devices_visiting_3_stores
-        int devices_visiting_4_stores
+        int distinct_devices_store
+        int exclusive_devices_store
+        int multi_store_devices_store
+        number store_multi_visit_percentage
+        int distinct_devices_observed_in_any_store
+        int distinct_devices_visiting_2_or_more_stores
+        number network_multi_store_device_percentage
     }
 
     FCT_NETWORK_CANNIBALIZATION_SUMMARY {
         varchar study_area_id PK
         int distinct_devices_observed_in_any_store
-        int distinct_devices_visiting_strictly_1_store
+        int distinct_devices_visiting_single_store
         int distinct_devices_visiting_2_or_more_stores
         number multi_store_device_percentage
         number single_store_device_percentage
-        int devices_visiting_exactly_2_stores
-        int devices_visiting_exactly_3_stores
-        int devices_visiting_all_4_stores
+        timestamp_ntz observation_window_start_ist
+        timestamp_ntz observation_window_end_ist
     }
 ```
 
@@ -411,8 +408,8 @@ erDiagram
 | **dbt Analytical Production Marts (Week 3)** | Production marts: `fct_store_pairwise_overlap`, `fct_store_pairwise_hourly_overlap`, `fct_store_cross_catchment_transitions`, `fct_store_temporal_opportunity`, `fct_store_cannibalization_analysis`, `fct_network_cannibalization_summary` | **Implemented** | In `dbt/geopulse_analytics/models/marts/`. Complete SQL models, schema YAMLs, and domain invariant tests. |
 | **Offline SQL Reconciliation (Week 3)** | In-memory DuckDB test harness verifying Snowflake SQL models against Python engine | **Implemented** | In `tests/test_dbt_offline_reconciliation.py`, 22 tests passing (100% numerical parity). |
 | **Cannibalization Analytics (Week 3)** | Multi-store tracking, 38.29% cannibalization percentage, network & store-level marts | **Implemented** | Official Requirement 1. Implemented in dbt + Python reference with invariant tests. |
-| **FastAPI Analytics Backend (Week 3)** | High-performance Python API service with Mock & Snowflake data access layers | **Implemented** | In `backend/app/`, 11 passing test cases, secure server-side credential isolation. |
-| **Authentic Kepler.gl Map UI (Week 3)** | Official Kepler.gl (3.2.6) component mounted in Redux, dual-mode UI with deterministic SVG fallback, 5 GeoJSON layers, KPIs | **Implemented** | Official Requirement 2. In `frontend/`, React 18 + Redux + `@kepler.gl/components`, 11 unit & integration tests passing, production build verified. |
+| **FastAPI Analytics Backend (Week 3)** | High-performance Python API service with Mock & Snowflake data access layers | **Implemented** | In `backend/app/`, 20 passing API & OAuth unit tests, secure server-side credential isolation. |
+| **Authentic Kepler.gl Map UI (Week 3)** | Official Kepler.gl (3.2.6) component mounted in Redux, dual-mode UI with deterministic SVG fallback, 5 GeoJSON layers, permanent labels, KPIs | **Implemented** | Official Requirement 2. In `frontend/`, React 18 + Redux + `@kepler.gl/components`, 20 unit & integration tests passing, Vite production build verified. |
 | **Snowflake Production Runbook (Week 3)** | Comprehensive deployment runbook, prerequisites matrix, worksheet scripts | **Implemented** | In `docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md`. |
 | **Historical Baseline Manifest** | 70-file SHA256 integrity manifest sealing pre-Week 3 baseline | **Implemented** | In `reports/.pre_week3_baseline_manifest.json`, verified 100% match. |
 | **Dwell-Time & Isochrone Modeling (Future)** | Spatial dwell clustering, OpenStreetMap street-network walking isochrones | *Planned (Future Extension — Not Started)* | Advanced spatial algorithms. |
@@ -422,8 +419,7 @@ erDiagram
 
 ## 5. Security, Credential Management & Quality Assurance
 
-- **Zero Hardcoded Secrets**: All cloud infrastructure endpoints and authentication credentials reside strictly outside version control in environment variables (`SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_PASSWORD`, etc.) and local profile configurations (`~/.dbt/profiles.yml`), protected by root and project-level `.gitignore` rules. The frontend never accesses database credentials. Secret scanning confirms zero exposed tokens or passwords in the repository.
+- **Zero Hardcoded Secrets**: All cloud infrastructure endpoints and authentication credentials reside strictly outside version control in environment variables (`SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_PASSWORD`, etc.) and local profile configurations (`~/.dbt/profiles.yml`), protected by root and project-level `.gitignore` rules. The frontend never accesses database credentials.
 - **Data Quality Gates**: Every transformation pipeline incorporates assertions verifying geometry validity (`ST_ISVALID`), non-null spatial coordinates, composite key uniqueness, and contract invariants.
-- **Deterministic Testing**: Comprehensive regression suites use fixed random seed `42` and deterministic fixtures. Current automated test status: **232 automated Python tests passing (100% pass rate)**, 22 offline DuckDB SQL reconciliation tests, 11 singular dbt invariant tests, 5 frontend unit tests, clean Vite production build, and 100% SHA256 integrity across all 70 baseline files.
-- **Governance & Privacy**: The platform operates entirely on synthetic data (`geopulse_synthetic_v1`), completely eliminating personal privacy risks by design while demonstrating end-to-end data engineering rigor.
-- **Governance & Privacy**: The platform operates entirely on synthetic data (`geopulse_synthetic_v1`), completely eliminating personal privacy risks by design while demonstrating end-to-end data engineering rigor.
+- **Deterministic Testing**: Comprehensive regression suites use fixed random seed `42` and deterministic fixtures. Current automated validation status: **241 Python tests passing** (`pytest tests/` with `DATA_SOURCE_MODE=mock`, including 22 offline DuckDB SQL reconciliation tests and 20 API/OAuth tests), **104 scoped dbt tests passed on Snowflake `GEOPULSE_DB.ANALYTICS`**, **20 frontend tests passing** (`7` component/formatter + `13` Kepler integration), and a clean Vite production build.
+- **Governance & Privacy**: The platform operates entirely on synthetic data (`geopulse_synthetic_v1`), eliminating personal data collection by design while demonstrating end-to-end data engineering practices.

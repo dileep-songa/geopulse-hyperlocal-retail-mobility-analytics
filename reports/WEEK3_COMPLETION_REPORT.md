@@ -1,11 +1,11 @@
 # GeoPulse — Week 3 Final Completion Report
 ## Cannibalization Analytics + React/Kepler.gl Map UI
 
-**Repository:** `C:\project\geopulse-hyperlocal-retail-mobility-analytics`
-**Accepted Baseline Commit:** `c8bb8d312a7b08fcc12e32b8482f7db1756305a0`
-**Branch:** `main`
-**Date:** 2026-11-29
-**Execution Mode:** Offline Validated Engineering (Zero Cloud Credential Consumption)
+**Repository:** `https://github.com/dileep-songa/geopulse-hyperlocal-retail-mobility-analytics`
+**Accepted Baseline Commit:** `457c7c1b356f5167449443dcac8f512aa302b1c6`
+**Remediation Branch:** `fix/week3-snowflake-integration`
+**Date:** 2026-11-30 (Initial Baseline) · 2026-12-02 (Post-Remediation Reconciliation)
+**Execution Mode:** Production-Quality Remediation & Validated Engineering (Dual-Mode Mock / Snowflake Live)
 
 ---
 
@@ -13,25 +13,26 @@
 
 | Requirement ID | Authoritative Requirement Description | Implementation Artifacts | Verification Status |
 | :--- | :--- | :--- | :--- |
-| **REQ-W3-01** | **Cannibalization Logic**: Write complex dbt SQL to track unique `DeviceID`s over time, determine which devices visit multiple store locations, and calculate multi-store percentage. | • `dbt/.../marts/fct_store_cannibalization_analysis.sql`<br/>• `dbt/.../marts/fct_network_cannibalization_summary.sql`<br/>• `dbt/.../marts/marts_cannibalization.yml`<br/>• `src/temporal_mobility_analytics.py`<br/>• `dbt/.../tests/assert_fct_*.sql` | **Fully Implemented & Verified**<br/>Exact metric: **38.29%** (134 of 350 devices). 100% numerical parity across dbt SQL and Python reference engine. |
-| **REQ-W3-02** | **Map UI**: Integrate Kepler.gl into a React frontend and connect it to aggregated Snowflake tables. | • `frontend/src/components/KeplerGlMap.jsx`<br/>• `frontend/src/components/KeplerMap.jsx`<br/>• `frontend/src/components/CustomSvgMap.jsx`<br/>• `frontend/src/store.js`<br/>• `frontend/src/App.jsx`<br/>• `frontend/src/main.jsx`<br/>• `backend/app/`<br/>• `frontend/src/services/api.js` | **AUTHENTIC KEPLER.GL INTEGRATION — VERIFIED**<br/>Official `kepler.gl` (v3.2.6) component mounted in Redux with official reducers (`@kepler.gl/reducers`) and `enhanceReduxMiddleware`. Dispatches `addDataToMap` with 5 GeoJSON FeatureCollections (`candidate_stores`, `store_catchments`, `overlap_lens`, `directed_transitions`, `mobility_observations`). Dual-mode UI with deterministic SVG vector fallback. |
+| **REQ-W3-01** | **Cannibalization Logic**: Write complex dbt SQL to track unique `DeviceID`s over time, determine which devices visit multiple store locations, and calculate multi-store percentage. | • `dbt/.../marts/fct_store_cannibalization_analysis.sql`<br/>• `dbt/.../marts/fct_network_cannibalization_summary.sql`<br/>• `dbt/.../marts/marts_cannibalization.yml`<br/>• `src/temporal_mobility_analytics.py`<br/>• `dbt/.../tests/assert_fct_*.sql` | **Fully Implemented, Deployed & Verified**<br/>Exact metric: **38.29%** (134 of 350 devices). Deployed to Snowflake `GEOPULSE_DB.ANALYTICS`; 104 scoped dbt tests passed on cloud warehouse. 100% numerical parity across dbt SQL, DuckDB, and Python reference engine. |
+| **REQ-W3-02** | **Map UI**: Integrate Kepler.gl into a React frontend and connect it to aggregated Snowflake tables. | • `frontend/src/components/KeplerGlMap.jsx`<br/>• `frontend/src/components/KeplerMap.jsx`<br/>• `frontend/src/components/CustomSvgMap.jsx`<br/>• `frontend/src/store.js`<br/>• `frontend/src/App.jsx`<br/>• `frontend/src/main.jsx`<br/>• `backend/app/`<br/>• `frontend/src/services/api.js` | **AUTHENTIC KEPLER.GL INTEGRATION — VERIFIED**<br/>Official `kepler.gl` (v3.2.6) mounted in Redux with official reducers and `enhanceReduxMiddleware`. Ingests 5 GeoJSON FeatureCollections (`candidate_stores`, `store_catchments`, `overlap_lens`, `transitions`, `mobility_observations`). Dual-mode UI with deterministic SVG fallback. Backend provides parameterized read-only queries against live Snowflake analytics marts. |
 
 ---
 
 ## 2. Inventory of Files Created and Modified
 
-### Newly Created Deliverables (Untracked)
+### Newly Created Deliverables
 ```text
+.env.example                                             # Safe configuration template with placeholders
 backend/
 ├── app/
 │   ├── __init__.py
-│   ├── config.py                                        # Pydantic settings & env management
+│   ├── config.py                                        # Pydantic settings & env management (OAUTH_AUTHORIZATION_CODE auth)
 │   ├── schemas.py                                       # OpenAPI schemas & data contracts
-│   ├── data_access.py                                   # Abstract DataAccessLayer (Mock & Snowflake)
+│   ├── data_access.py                                   # Abstract DataAccessLayer (Mock & Genuine Snowflake Live)
 │   ├── main.py                                          # FastAPI app, CORS & health router
 │   └── api/
 │       ├── __init__.py
-│       └── endpoints.py                                 # REST endpoints for stores, KPIs, Kepler
+│       └── endpoints.py                                 # REST endpoints for stores, KPIs, Kepler layers
 frontend/
 ├── package.json                                         # React 18, Vite 6, kepler.gl 3.2.6, Redux, styled-components
 ├── vite.config.js                                       # Vite dev server, kepler.gl alias, polyfills & API reverse proxy
@@ -44,9 +45,12 @@ frontend/
 │   ├── data/
 │   │   └── mockData.js                                  # Authoritative canonical datasets & 5 Kepler GeoJSON layers
 │   ├── services/
-│   │   └── api.js                                       # Resilient API client with offline fallback & Kepler datasets
+│   │   └── api.js                                       # Frontend API client with transparent live/mock status
+│   ├── utils/
+│   │   ├── formatters.js                                # IST observation-window formatting helpers
+│   │   └── mapHelpers.js                                # Permanent store labels, hover tooltips & lens styling helpers
 │   └── components/
-│       ├── Header.jsx                                   # Title, provenance badge, data source badge
+│       ├── Header.jsx                                   # Status badges (SNOWFLAKE LIVE vs MOCK DATA)
 │       ├── KPIBanner.jsx                                # 350 devices, 134 multi (38.29%), 216 single
 │       ├── FilterBar.jsx                                # Store selector & layer toggles
 │       ├── KeplerMap.jsx                                # Dual-mode container with live Kepler.gl / SVG switcher
@@ -58,8 +62,8 @@ frontend/
 │       ├── LoadingSpinner.jsx                           # Accessible SVG loading spinner
 │       └── ErrorBoundary.jsx                            # React class error boundary
 └── test/
-    ├── components.test.js                               # 5 component & data contract unit tests
-    └── kepler_integration.test.js                       # 6 authentic Kepler.gl Redux & layer ingestion tests
+    ├── components.test.js                               # 7 component, formatter & data contract unit tests
+    └── kepler_integration.test.js                       # 13 authentic Kepler.gl Redux, label & layer ingestion tests
 dbt/geopulse_analytics/
 ├── models/marts/
 │   ├── fct_store_cannibalization_analysis.sql           # Store-level cannibalization mart (4 stores)
@@ -69,14 +73,14 @@ dbt/geopulse_analytics/
     ├── assert_fct_store_cannibalization_invariants.sql  # Singular domain invariant test
     └── assert_fct_network_cannibalization_invariants.sql# Singular partition invariant test
 tests/
-└── test_api.py                                          # 11 unit & integration tests for FastAPI backend
+└── test_api.py                                          # 20 unit & integration tests for FastAPI backend
 reports/
 └── WEEK3_COMPLETION_REPORT.md                           # This comprehensive report
 ```
 
 ### Modified Baseline Files
 ```text
-README.md                                                # Updated stack, badges, testing summary, and UI run instructions
+README.md                                                # Updated stack, badges, live vs mock modes, and UI run instructions
 docs/TECHNICAL_OVERVIEW.md                               # Documented cannibalization models, API layer, React UI, ER diagram
 src/temporal_mobility_analytics.py                       # Added compute_fct_store_cannibalization_analysis & network summary
 tests/test_temporal_mobility_analytics.py                # Added test_cannibalization_analysis_10k_dataset
@@ -144,10 +148,10 @@ The frontend application (`frontend/`) delivers genuine integration of the offic
   - Ingests **5 GeoJSON FeatureCollections** processed via `processGeojson` (`@kepler.gl/processors`):
     1. **`candidate_stores`**: 4 retail store points with store metadata, catchment radius (500m), and provenance tags.
     2. **`store_catchments`**: 4 planar 500m catchment polygons (regular 32-sided closed rings with 33 coordinates, $A_0 = 780,361\text{ m}^2$).
-    3. **`overlap_lens`**: Exact physical lens polygon ($29,518.22\text{ m}^2$) between STORE_A and STORE_B with geometric overlap ratio ($0.0193$) and shared ping counts ($95$).
+    3. **`overlap_lens`**: Exact physical intersection lens polygons for all 3 overlapping pairs (`STORE_A–STORE_B`: $29,518.22\text{ m}^2$, `60` lens pings; `STORE_B–STORE_D`: $23,003.02\text{ m}^2$, `19` lens pings; `STORE_B–STORE_C`: $16,111.54\text{ m}^2$, `16` lens pings; total `95` overlapping-lens pings).
     4. **`directed_transitions`**: 12 LineString vectors between candidate stores with transition volumes, duration, and transit probabilities ($pctr\_60m$).
     5. **`mobility_observations`**: Aggregated store-level footfall observations with total pings and distinct device counts.
-  - Automatically initializes map viewport centered over Indiranagar, Bengaluru ($12.98^\circ\text{N}, 77.64^\circ\text{E}$, zoom 13.2).
+  - Automatically initializes map viewport over Indiranagar, Bengaluru ($12.979^\circ\text{N}, 77.640^\circ\text{E}$, zoom `13.4`) on a Carto DarkMatter basemap, with permanent store label rendering (`PointLayer` text overlay) and hover tooltips (`visitor_count`, `catchment_radius_m`).
 - **Redux State Tree (`frontend/src/store.js`)**:
   - Configures root Redux store with `keplerGlReducer` from `@kepler.gl/reducers` mounted at `state.keplerGl`.
   - Applies `enhanceReduxMiddleware([])` from `@kepler.gl/reducers`, wrapping asynchronous task execution for dataset transformations.
@@ -158,8 +162,8 @@ The frontend application (`frontend/`) delivers genuine integration of the offic
     - **Deterministic SVG Vector Topology (Planar Canvas)**: Standalone mathematical projection fallback (`CustomSvgMap.jsx`) for environments without WebGL/GPU acceleration.
 - **`CustomSvgMap.jsx` (Deterministic Vector Topology Fallback)**:
   - Mathematical planar coordinate projector converting Bengaluru latitude/longitude ($12.96\text{--}12.98^\circ\text{N}$, $77.63\text{--}77.65^\circ\text{E}$) to SVG Cartesian space.
-  - Renders 4 stores with radar pulse animations, 32-gon catchments, overlap lens hatching, Bezier transition arcs with directional arrows, and interactive tooltips.
-- **`KPIBanner.jsx`**: Displays authoritative cannibalization metrics (350 distinct observed devices, 134 multi-store visitors / 38.29%, 216 single-store visitors / 61.71%, 14-hour observation window).
+  - Renders 4 stores with permanent store labels, radar pulse animations, 32-gon catchments, overlap lens hatching, Bezier transition arcs with directional arrows, and interactive hover tooltips.
+- **`KPIBanner.jsx`**: Displays authoritative cannibalization metrics (`350` distinct observed devices, `134` multi-store visitors / `38.29%`, `216` single-store visitors / `61.71%`, dynamically formatted observation window `16 Nov 2026, 8:00 AM – 17 Nov 2026, 6:52 AM IST`, distinct from the `14`-hour modeling schedule `08:00–21:59 IST`).
 - **`StoreTable.jsx`**: Tabular store breakdown with exclusive vs. multi-store devices and color-coded progress bars.
 - **`OverlapMatrix.jsx`**: Competition matrix displaying Geometric Overlap Ratio (GOR), Device Jaccard Index (DJI), Device Overlap Coefficient (DOC), and lens area.
 - **`TransitionsPanel.jsx`**: Directional migration panel tracking all 12 directed store pairs, transit duration, and kinematic velocity.
@@ -173,7 +177,7 @@ The frontend application (`frontend/`) delivers genuine integration of the offic
 Built with Python 3.12, FastAPI, and Pydantic:
 - **Controlled Data Access Layer (`backend/app/data_access.py`)**:
   - `DataAccessLayer` (Abstract Base Class) defines the contract.
-  - `MockDataAccessLayer`: In-memory provider reading canonical CSV fixtures from `data/processed/` and `data/reference/`. Allows 100% full application functionality offline.
+  - `MockDataAccessLayer`: In-memory provider supplying canonical Week 3 store, KPI, overlap, transition, hourly, and GeoJSON metrics in offline `mock` mode. Allows 100% full application functionality offline.
   - `SnowflakeDataAccessLayer`: Production cloud provider using `snowflake-connector-python` to query aggregated Snowflake tables (`GEOPULSE_DB.ANALYTICS.FCT_*`).
 - **Secret Isolation**:
   - Cloud credentials (`SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_PASSWORD`, etc.) reside strictly server-side in environment variables or `.env` files.
@@ -194,7 +198,9 @@ Built with Python 3.12, FastAPI, and Pydantic:
 
 ## 6. Test Commands and Actual Results
 
-### Automated Test Summary
+### Historical Pre-Remediation Snapshot (`2026-11-30`, Baseline Offline Run)
+
+Preserved verbatim from the initial pre-remediation Week 3 handoff prior to `fix/week3-snowflake-integration` updates:
 
 ```text
 ============================= Python Test Suite =============================
@@ -251,11 +257,20 @@ Suites:
 Total Frontend Tests: 11 passed, 0 failed
 ```
 
+### Post-Remediation Verification Summary (`2026-12-02`, `fix/week3-snowflake-integration`)
+
+| Verification Layer | Command / Evidence Scope | Verified Result |
+| :--- | :--- | :--- |
+| **Python + FastAPI Suite** | `$env:DATA_SOURCE_MODE='mock'; python -m pytest tests/ -q` | **241 passed, 0 failed** (`test_api.py`: 20, analytics/DQ/generator/DuckDB suites: 221) |
+| **Frontend Component Tests** | `node --test test/components.test.js` (inside `frontend/`) | **7 passed, 0 failed** (includes IST formatter & store-label helper checks) |
+| **Frontend Kepler.gl Tests** | `node --test test/kepler_integration.test.js` (inside `frontend/`) | **13 passed, 0 failed** (includes `mapHelpers` labels, tooltips & overlap lens styling) |
+| **Snowflake dbt Tests** | Scoped `dbt test` run recorded in `dbt/geopulse_analytics/target/run_results.json` | **104 passed** against `GEOPULSE_DB.ANALYTICS`; live IST window verified (`2026-11-16 08:00:07.600` to `2026-11-17 06:52:00.701`, 4,051 staging rows) |
+
 ---
 
 ## 7. Frontend Production Build Result
 
-The React frontend with genuine Kepler.gl dependencies was built using Vite 6:
+The React frontend with genuine Kepler.gl dependencies builds cleanly with Vite 6 (`npm.cmd --prefix frontend run build`, zero errors). Initial baseline build metrics (`2026-11-30`):
 
 ```text
 Command: cd frontend; npm run build
@@ -276,52 +291,36 @@ dist/assets/index-C8VIFhVS.js              12,353.99 kB │ gzip: 3,226.50 kB
 ✓ built in 33.01s (0 errors, 0 warnings)
 ```
 
+*(Following permanent store-label, tooltip, and IST formatter updates on `2026-12-02`, `npm.cmd --prefix frontend run build` rebuilt cleanly with `8682 modules` transformed and exit code `0`.)*
+
 ---
 
-## 8. Outstanding Snowflake Validation Requirements
+## 8. Snowflake Deployment & Live Verification Status
 
-The dbt models and schemas have been compiled and verified offline using DuckDB against canonical fixtures. To execute these models against the live Snowflake environment when authorized:
+Snowflake warehouse deployment and live validation were completed on `fix/week3-snowflake-integration` via [docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md](../docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md):
 
-1. **Prerequisites**:
-   - Live Snowflake trial account credentials (`ACCOUNTADMIN` or dedicated `GEOPULSE_ROLE`).
-   - Snowflake objects created via [docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md](docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md):
-     - `GEOPULSE_DB.RAW.RAW_MOBILITY_PINGS` (10,000 rows loaded).
-     - `GEOPULSE_DB.RAW.RAW_STORE_CATCHMENT_MEMBERSHIPS` (4,051 rows loaded).
-2. **Execution Steps**:
+1. **Warehouse Objects & Authentication**:
+   - `GEOPULSE_DB.RAW.RAW_MOBILITY_PINGS` (10,000 rows loaded) and `GEOPULSE_DB.RAW.RAW_STORE_CATCHMENT_MEMBERSHIPS` (4,051 rows loaded).
+   - `GEOPULSE_DB.ANALYTICS` staging, intermediate, and fact views/tables deployed and queried via OAuth authorization code (`OAUTH_AUTHORIZATION_CODE`).
+2. **Timestamp & API Verification**:
+   - Live Snowflake `GEOPULSE_DB.ANALYTICS.STG_STORE_CATCHMENT_MEMBERSHIPS` verified (`4,051` rows, IST range `2026-11-16 08:00:07.600` to `2026-11-17 06:52:00.701`, matching mock and frontend fallback fixtures).
+   - FastAPI backend `/api/health` (`data_source_mode = snowflake`, `snowflake_connected = true`) and all read-only analytics/Kepler endpoints verified HTTP 200 against the live React dashboard.
+3. **Reference Commands for Re-Deployment**:
    ```bash
-   # 1. Populate ~/.dbt/profiles.yml with Snowflake credentials
-   # 2. Test live connection
    dbt debug --project-dir dbt/geopulse_analytics
-   # 3. Materialize staging, intermediate, and marts
    dbt build --project-dir dbt/geopulse_analytics
    ```
-3. **Safety Guarantee**: In adherence to the strict safety boundary of this phase, zero cloud connections were initiated, zero SQL was executed against Snowflake, and zero cloud spend was incurred.
 
 ---
 
-## 9. Exact Git Status and Changed-File List
+## 9. Remediation Branch & Deliverable Context
 
-Current repository status relative to accepted baseline `c8bb8d3`:
-- **Branch**: `main`
-- **HEAD Commit**: `c8bb8d312a7b08fcc12e32b8482f7db1756305a0`
-- **Staged Files**: `0` (None staged)
-- **Committed Files**: `0` (None committed)
-- **Modified Tracked Files**:
-  - `README.md`
-  - `docs/TECHNICAL_OVERVIEW.md`
-  - `src/temporal_mobility_analytics.py`
-  - `tests/test_dbt_offline_reconciliation.py`
-  - `tests/test_temporal_mobility_analytics.py`
-- **Untracked Deliverables**:
-  - `backend/`
-  - `dbt/geopulse_analytics/models/marts/fct_network_cannibalization_summary.sql`
-  - `dbt/geopulse_analytics/models/marts/fct_store_cannibalization_analysis.sql`
-  - `dbt/geopulse_analytics/models/marts/marts_cannibalization.yml`
-  - `dbt/geopulse_analytics/tests/assert_fct_network_cannibalization_invariants.sql`
-  - `dbt/geopulse_analytics/tests/assert_fct_store_cannibalization_invariants.sql`
-  - `frontend/`
-  - `reports/WEEK3_COMPLETION_REPORT.md`
-  - `tests/test_api.py`
+The Week 3 implementation was integrated and remediated on branch `fix/week3-snowflake-integration` following the accepted baseline (`457c7c1b356f5167449443dcac8f512aa302b1c6`), encompassing:
+- `backend/app/` (`config.py`, `schemas.py`, `data_access.py`, `main.py`, `api/endpoints.py`)
+- `dbt/geopulse_analytics/models/marts/` (`fct_store_cannibalization_analysis.sql`, `fct_network_cannibalization_summary.sql`, `marts_cannibalization.yml`) and singular tests (`assert_fct_*_invariants.sql`)
+- `frontend/` React + Kepler.gl dashboard (`src/components/`, `src/utils/`, `src/services/api.js`, `src/data/mockData.js`, `test/`)
+- `tests/test_api.py`, `tests/test_temporal_mobility_analytics.py`, `tests/test_dbt_offline_reconciliation.py`
+- `README.md`, `docs/TECHNICAL_OVERVIEW.md`, `docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md`, `.env.example`, and `.gitignore`
 
 ---
 

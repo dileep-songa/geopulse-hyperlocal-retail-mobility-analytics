@@ -3,7 +3,7 @@
 **Document Reference**: `reports/MID_PROJECT_TECHNICAL_REVIEW.md`<br/>
 **Evaluation Scope**: Weeks 1 & 2 Execution, Windows Hadoop NativeIO Resolution, and 100K Local Spark Spatial Benchmark (Run 1)<br/>
 **Target Audience**: Academic Reviewers, Technical Evaluators, and Engineering Leadership<br/>
-**Project Repository**: `C:\project\geopulse-hyperlocal-retail-mobility-analytics`<br/>
+**Project Repository**: `https://github.com/dileep-songa/geopulse-hyperlocal-retail-mobility-analytics`<br/>
 **Execution Timestamp**: `2026-11-25T17:15:15Z` (Benchmark) / `2026-11-25` (Audit Review)<br/>
 **Project Status**: **Week 1 & Week 2 Complete — Week 3 Not Started**
 
@@ -480,7 +480,7 @@ Project Identifier      : GeoPulse: Hyper-Local Retail Mobility Analytics
 Evaluation Scope        : Weeks 1 & 2 Execution + 100K Local Spark Spatial Benchmark
 Host Operating System   : Windows 11 (win32)
 Java Runtime Environment: Eclipse Adoptium OpenJDK 11.0.33
-Python Execution Engine : Python 3.12.9 (C:\Users\dilee\AppData\Local\Programs\Python\Python312)
+Python Execution Engine : Python 3.12.9 (Standard Windows Python 3.12 runtime + local .venv)
 Apache Spark Version    : PySpark 3.5.9 (Hadoop 3.3.4 Client)
 Apache Sedona Version   : Sedona 1.9.1 (sedona-spark-shaded-3.5_2.12-1.9.1.jar)
 Sedona JAR SHA-256      : 0EE2A6886D864C7E52D33B1A08208EFFC89E0778CE03FBE8B35F32E9C235611A
