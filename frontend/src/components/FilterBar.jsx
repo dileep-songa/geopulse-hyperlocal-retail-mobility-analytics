@@ -11,8 +11,8 @@ export default function FilterBar({
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 text-xs">
       {/* Store Filter Selector */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0">
-        <div className="flex items-center gap-1.5 text-slate-400 font-medium whitespace-nowrap mr-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5 text-slate-300 font-semibold whitespace-nowrap mr-1">
           <Filter className="w-3.5 h-3.5 text-blue-400" />
           <span>Filter Store:</span>
         </div>
@@ -48,13 +48,13 @@ export default function FilterBar({
       </div>
 
       {/* Map Layer Visibility Toggles */}
-      <div className="flex items-center gap-2 overflow-x-auto">
-        <div className="flex items-center gap-1 text-slate-400 font-medium whitespace-nowrap mr-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1 text-slate-300 font-semibold whitespace-nowrap mr-1">
           <Layers className="w-3.5 h-3.5 text-amber-400" />
           <span>Kepler Layers:</span>
         </div>
 
-        <label className="flex items-center gap-1.5 px-2 py-1 rounded bg-slate-800/60 hover:bg-slate-800 cursor-pointer text-slate-300 select-none">
+        <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800/60 hover:bg-slate-800 cursor-pointer text-slate-200 select-none whitespace-nowrap">
           <input
             type="checkbox"
             checked={layerVisibility.catchments}

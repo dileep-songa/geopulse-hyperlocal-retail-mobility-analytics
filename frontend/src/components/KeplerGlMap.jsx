@@ -191,26 +191,26 @@ export default function KeplerGlMap({
       {/* Top Map Toolbar */}
       <div className="bg-slate-950/80 border-b border-slate-800/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs backdrop-blur-md z-10">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="font-semibold text-slate-200 flex items-center gap-1.5">
+          <span className="font-semibold text-white text-sm flex items-center gap-1.5">
             <Map className="w-4 h-4 text-emerald-400" />
             Official Kepler.gl Geospatial Intelligence View
           </span>
-          <span className="text-[10px] bg-emerald-950 border border-emerald-800 px-2 py-0.5 rounded text-emerald-300 font-mono">
+          <span className="text-xs bg-emerald-950 border border-emerald-800 px-2 py-0.5 rounded text-emerald-300 font-medium">
             KeplerGl v3.2.6 (WebGL / deck.gl Engine)
           </span>
-          <span className="text-[10px] bg-slate-800 border border-slate-700 px-2 py-0.5 rounded text-slate-300 font-mono">
+          <span className="text-xs bg-slate-800 border border-slate-700 px-2 py-0.5 rounded text-slate-200 font-medium">
             {basemapStatus.label}
           </span>
         </div>
 
-        <div className="flex items-center gap-3 text-slate-400">
-          <span className="text-[11px] font-mono hidden sm:inline">
+        <div className="flex flex-wrap items-center gap-2 text-slate-300">
+          <span className="text-xs font-mono tabular-nums hidden sm:inline">
             Bengaluru Corridor: 12.9780°N, 77.6400°E
           </span>
-          <span className="text-[10px] bg-slate-800 px-2 py-0.5 rounded text-slate-300 font-mono">
+          <span className="text-xs bg-slate-800 border border-slate-700 px-2 py-0.5 rounded text-slate-200 font-medium">
             {selectedStore ? `Focus: ${selectedStore}` : 'Focus: All 4 Stores'}
           </span>
-          <span className="text-[10px] bg-slate-800 px-2 py-0.5 rounded text-slate-300 font-mono">
+          <span className="text-xs bg-slate-800 border border-slate-700 px-2 py-0.5 rounded text-slate-200 font-medium">
             {keplerState ? 'Redux Synced' : 'Initializing Store...'}
           </span>
         </div>
@@ -219,11 +219,11 @@ export default function KeplerGlMap({
       {/* Store Legend & Quick Focus Strip (always readable alongside WebGL map labels) */}
       {Array.isArray(stores) && stores.length > 0 && (
         <div
-          className="bg-slate-900 border-b border-slate-800 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+          className="bg-slate-900 border-b border-slate-800 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
           aria-label="Store label legend and focus controls"
         >
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-slate-400 font-medium">Stores:</span>
+            <span className="text-slate-300 font-semibold">Stores:</span>
             {stores.map((s) => {
               const isFocused = selectedStore === s.store_id;
               const isDimmed = selectedStore !== null && !isFocused;
@@ -234,8 +234,8 @@ export default function KeplerGlMap({
                   onClick={() =>
                     onSelectStore?.(isFocused ? null : s.store_id)
                   }
-                  style={{ opacity: isDimmed ? 0.55 : 1 }}
-                  className={`flex items-center gap-1.5 px-2 py-0.5 rounded border transition-colors ${
+                  style={{ opacity: isDimmed ? 0.65 : 1 }}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors ${
                     isFocused
                       ? 'bg-slate-700 border-blue-500 text-white font-semibold'
                       : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
@@ -248,7 +248,7 @@ export default function KeplerGlMap({
                   <span className="font-mono font-semibold text-white">
                     {s.store_id}
                   </span>
-                  <span className="text-slate-300">
+                  <span className="text-slate-200">
                     {s.store_name}
                   </span>
                 </button>
@@ -259,7 +259,7 @@ export default function KeplerGlMap({
             <button
               type="button"
               onClick={() => onSelectStore(null)}
-              className="px-2 py-0.5 rounded bg-blue-600 text-white font-medium hover:bg-slate-700 transition-colors"
+              className="px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium hover:bg-slate-700 transition-colors"
             >
               Show All 4 Stores
             </button>

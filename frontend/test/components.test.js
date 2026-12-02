@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert';
 
@@ -8,6 +9,10 @@ import {
   MOCK_PAIRWISE_OVERLAP,
   MOCK_TRANSITIONS,
 } from '../src/data/mockData.js';
+import {
+  formatObservationTimestamp,
+  formatObservationWindow,
+} from '../src/utils/formatters.js';
 
 test('Verify MOCK_STORES contains all 4 candidate stores with valid coordinates', () => {
   assert.strictEqual(MOCK_STORES.length, 4);
@@ -59,16 +64,84 @@ test('Verify MOCK_PAIRWISE_OVERLAP contains all 6 unordered store pairs', () => 
   // STORE_A - STORE_B specific invariants
   const ab = MOCK_PAIRWISE_OVERLAP.find((p) => p.store_id_a === 'STORE_A' && p.store_id_b === 'STORE_B');
   assert.strictEqual(ab.lens_intersection_area_m2, 29518.22);
-  assert.strictEqual(ab.shared_unique_devices, 53);
-  assert.strictEqual(ab.total_shared_lens_pings, 95);
+  assert.strictEqual(ab.shared_unique_devices, 56);
+  assert.strictEqual(ab.total_shared_lens_pings, 60);
 });
 
-test('Verify MOCK_TRANSITIONS contains 12 ordered pairs with valid duration and speed', () => {
+test('Verify MOCK_TRANSITIONS contains 12 ordered pairs aligned with REST schema and invariants', () => {
   assert.strictEqual(MOCK_TRANSITIONS.length, 12);
   for (const t of MOCK_TRANSITIONS) {
     assert.notStrictEqual(t.origin_store_id, t.destination_store_id);
+    assert.ok(t.origin_store_name && t.origin_store_name.startsWith('GeoPulse Coffee'));
+    assert.ok(t.destination_store_name && t.destination_store_name.startsWith('GeoPulse Coffee'));
+    assert.ok(t.total_origin_devices > 0);
     assert.ok(t.total_transitions > 0);
-    assert.ok(t.mean_duration_minutes > 0.0 && t.mean_duration_minutes <= 60.0);
+    assert.ok(t.unique_transitioning_devices_15m <= t.unique_transitioning_devices_30m);
+    assert.ok(t.unique_transitioning_devices_30m <= t.unique_transitioning_devices_60m);
+    assert.ok(t.unique_transitioning_devices_60m <= t.total_origin_devices);
+    assert.strictEqual(t.pctr_60m, Number((t.unique_transitioning_devices_60m / t.total_origin_devices).toFixed(4)));
+    assert.ok(t.median_transit_minutes > 0.0 && t.median_transit_minutes <= 60.0);
     assert.ok(t.mean_transit_speed_mps > 0.0 && t.mean_transit_speed_mps <= 15.0);
   }
+});
+
+test('Verify dynamic observation window timestamp formatting and timezone correctness', () => {
+  // 1. Canonical MOCK_KPIS Snowflake-aligned IST bounds format to 8:00 AM – 6:52 AM IST
+  assert.strictEqual(
+    formatObservationWindow(
+      MOCK_KPIS.observation_window_start_ist,
+      MOCK_KPIS.observation_window_end_ist,
+      MOCK_KPIS.observation_timezone
+    ),
+    '16 Nov 2026, 8:00 AM – 17 Nov 2026, 6:52 AM IST'
+  );
+
+  // 2. Regression: offset-less IST wall-clock strings preserve Asia/Kolkata time without shifting
+  assert.strictEqual(
+    formatObservationWindow(
+      '2026-11-16 13:30:07',
+      '2026-11-17 12:22:00',
+      'Asia/Kolkata'
+    ),
+    '16 Nov 2026, 1:30 PM – 17 Nov 2026, 12:22 PM IST'
+  );
+
+  // 3. Explicit UTC ISO timestamps convert accurately into Asia/Kolkata (IST)
+  assert.strictEqual(
+    formatObservationWindow(
+      '2026-11-16T02:30:07Z',
+      '2026-11-17T01:22:00Z',
+      'Asia/Kolkata'
+    ),
+    '16 Nov 2026, 8:00 AM – 17 Nov 2026, 6:52 AM IST'
+  );
+
+  // 3. Midnight hour formats as 12:xx AM rather than 0:xx AM
+  assert.strictEqual(
+    formatObservationTimestamp('2026-11-17 00:05:00', 'Asia/Kolkata'),
+    '17 Nov 2026, 12:05 AM'
+  );
+
+  // 4. Null/empty timestamps degrade gracefully
+  assert.strictEqual(formatObservationWindow(null, null, 'Asia/Kolkata'), 'Unavailable');
+});
+
+test('Verify dashboard removes Week 3 Milestone and preserves branding, provenance, disclaimer, and sans-serif CSS', () => {
+  const appSrc = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const headerSrc = readFileSync(new URL('../src/components/Header.jsx', import.meta.url), 'utf8');
+  const kpiSrc = readFileSync(new URL('../src/components/KPIBanner.jsx', import.meta.url), 'utf8');
+  const cssSrc = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+
+  for (const src of [appSrc, headerSrc, kpiSrc]) {
+    assert.ok(!src.includes('Week 3 Milestone'), 'Development stage label must not remain in UI');
+  }
+
+  assert.ok(appSrc.includes('GeoPulse · Hyper-Local Retail Mobility Analytics'));
+  assert.ok(appSrc.includes('Candidate stores and pings are synthetic constructs (geopulse_synthetic_v1).'));
+  assert.ok(appSrc.includes('Synthetic mobility trajectory overlap; not indicative of commercial revenue cannibalization.'));
+  assert.ok(appSrc.includes('formatObservationWindow('));
+  assert.ok(kpiSrc.includes('formatObservationWindow('));
+  assert.ok(cssSrc.includes('.font-sans'));
+  assert.ok(cssSrc.includes('.tabular-nums'));
+  assert.ok(cssSrc.includes('.bg-slate-900\\/95'));
 });

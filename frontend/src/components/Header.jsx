@@ -9,13 +9,13 @@ export default function Header({ dataSource }) {
           <MapPin className="w-6 h-6" />
         </div>
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold tracking-tight text-white">GeoPulse</h1>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-blue-950 text-blue-400 border border-blue-800 font-mono">
+            <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-950 text-blue-300 border border-blue-800 font-medium">
               Spatial Intelligence Dashboard
             </span>
           </div>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs sm:text-sm text-slate-300 mt-0.5 leading-snug">
             Hyper-Local Retail Mobility Analytics — Cannibalization & Kepler.gl Spatial Intelligence
           </p>
         </div>
@@ -58,16 +58,16 @@ export default function Header({ dataSource }) {
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300">
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200">
           <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
-          <span>Provenance:</span>
-          <span className="font-mono text-slate-200">geopulse_synthetic_v1</span>
+          <span className="text-slate-400">Provenance:</span>
+          <span className="font-mono text-slate-100">geopulse_synthetic_v1</span>
         </div>
 
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300">
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200">
           <Activity className="w-3.5 h-3.5 text-amber-400" />
-          <span>Study Area:</span>
-          <span className="font-mono text-slate-200">Bangalore (4 Stores)</span>
+          <span className="text-slate-400">Study Area:</span>
+          <span className="font-medium text-slate-100">Bangalore (4 Stores)</span>
         </div>
       </div>
     </header>

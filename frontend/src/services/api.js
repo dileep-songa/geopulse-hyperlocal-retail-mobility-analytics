@@ -1,61 +1,70 @@
 /**
  * GeoPulse Frontend API Client.
- * Communicates with the FastAPI backend with seamless offline fallback.
+ * Communicates with the FastAPI backend with explicit source transparency:
+ * - When FastAPI reports data_source_mode='snowflake', queries retrieve live Snowflake data.
+ * - When FastAPI reports data_source_mode='mock', queries retrieve deterministic synthetic data.
+ * - If an endpoint fails, it throws an honest error instead of silently masquerading mock as live.
  */
 
-import {
-  MOCK_STORES,
-  MOCK_KPIS,
-  MOCK_STORE_CANNIBALIZATION,
-  MOCK_PAIRWISE_OVERLAP,
-  MOCK_TRANSITIONS,
-  MOCK_KEPLER_DATASETS,
-} from "../data/mockData";
-
 const BASE_URL = "/api";
+const inFlightRequests = new Map();
 
-async function safeFetch(url, fallbackData) {
-  try {
+async function fetchJson(url, { deduplicate = true } = {}) {
+  if (deduplicate && inFlightRequests.has(url)) {
+    return inFlightRequests.get(url);
+  }
+
+  const reqPromise = (async () => {
     const res = await fetch(url, { headers: { Accept: "application/json" } });
     if (!res.ok) {
-      console.warn(`API [${url}] returned status ${res.status}. Using verified fallback data.`);
-      return { data: fallbackData, source: "mock-fallback" };
+      let errDetail = `Status ${res.status}`;
+      try {
+        const errJson = await res.json();
+        if (errJson && errJson.detail) errDetail = errJson.detail;
+      } catch (_) {}
+      throw new Error(`API Error on [${url}]: ${errDetail}`);
     }
-    const data = await res.json();
-    return { data, source: "live-api" };
-  } catch (err) {
-    console.info(`API [${url}] unreachable (${err.message}). Using verified fallback data.`);
-    return { data: fallbackData, source: "mock-fallback" };
+    return await res.json();
+  })();
+
+  if (deduplicate) {
+    inFlightRequests.set(url, reqPromise);
+  }
+
+  try {
+    return await reqPromise;
+  } finally {
+    if (deduplicate) {
+      inFlightRequests.delete(url);
+    }
   }
 }
 
 export const api = {
+  async getHealth(options = {}) {
+    return fetchJson(`${BASE_URL}/health`, { deduplicate: options.deduplicate ?? false });
+  },
+
   async getStores() {
-    return safeFetch(`${BASE_URL}/stores`, MOCK_STORES);
+    return fetchJson(`${BASE_URL}/stores`);
   },
 
   async getCannibalizationKPIs() {
-    return safeFetch(`${BASE_URL}/kpis/cannibalization`, MOCK_KPIS);
+    return fetchJson(`${BASE_URL}/kpis/cannibalization`);
   },
 
   async getStoreCannibalization(storeId = null) {
     const url = storeId
-      ? `${BASE_URL}/analytics/store-cannibalization?store_id=${storeId}`
+      ? `${BASE_URL}/analytics/store-cannibalization?store_id=${encodeURIComponent(storeId)}`
       : `${BASE_URL}/analytics/store-cannibalization`;
-    const fallback = storeId
-      ? MOCK_STORE_CANNIBALIZATION.filter((s) => s.store_id === storeId)
-      : MOCK_STORE_CANNIBALIZATION;
-    return safeFetch(url, fallback);
+    return fetchJson(url);
   },
 
   async getPairwiseOverlap(storeId = null) {
     const url = storeId
-      ? `${BASE_URL}/analytics/pairwise-overlap?store_id=${storeId}`
+      ? `${BASE_URL}/analytics/pairwise-overlap?store_id=${encodeURIComponent(storeId)}`
       : `${BASE_URL}/analytics/pairwise-overlap`;
-    const fallback = storeId
-      ? MOCK_PAIRWISE_OVERLAP.filter((p) => p.store_id_a === storeId || p.store_id_b === storeId)
-      : MOCK_PAIRWISE_OVERLAP;
-    return safeFetch(url, fallback);
+    return fetchJson(url);
   },
 
   async getCrossCatchmentTransitions(originStoreId = null, destStoreId = null) {
@@ -64,21 +73,17 @@ export const api = {
     if (originStoreId) params.append("origin_store_id", originStoreId);
     if (destStoreId) params.append("destination_store_id", destStoreId);
     if (params.toString()) url += `?${params.toString()}`;
-
-    let fallback = MOCK_TRANSITIONS;
-    if (originStoreId) fallback = fallback.filter((t) => t.origin_store_id === originStoreId);
-    if (destStoreId) fallback = fallback.filter((t) => t.destination_store_id === destStoreId);
-    return safeFetch(url, fallback);
+    return fetchJson(url);
   },
 
   async getKeplerDatasets(storeId = null) {
     const url = storeId
-      ? `${BASE_URL}/kepler/datasets?store_id=${storeId}`
+      ? `${BASE_URL}/kepler/datasets?store_id=${encodeURIComponent(storeId)}`
       : `${BASE_URL}/kepler/datasets`;
-    return safeFetch(url, MOCK_KEPLER_DATASETS);
+    return fetchJson(url);
   },
 
   async getKeplerConfig() {
-    return safeFetch(`${BASE_URL}/kepler/config`, null);
+    return fetchJson(`${BASE_URL}/kepler/config`);
   },
 };

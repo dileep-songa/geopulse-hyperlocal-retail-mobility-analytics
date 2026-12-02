@@ -9,6 +9,7 @@ import TransitionsPanel from './components/TransitionsPanel';
 import LoadingSpinner from './components/LoadingSpinner';
 import ErrorBoundary from './components/ErrorBoundary';
 import { api } from './services/api';
+import { formatObservationWindow } from './utils/formatters';
 
 export default function App() {
   const [loading, setLoading] = useState(true);
@@ -38,11 +39,34 @@ export default function App() {
   };
 
   useEffect(() => {
+    let active = true;
+
     async function loadData() {
+      let configuredMode = null;
       try {
         setLoading(true);
-        const [storesRes, kpiRes, cannibRes, overlapRes, transRes, keplerRes] = await Promise.all([
-          api.getStores(),
+        // Query backend health to inspect mode ('mock' or 'snowflake') and real connection state
+        const health = await api.getHealth();
+        if (!active) return;
+
+        configuredMode = health.data_source_mode;
+
+        if (configuredMode === 'snowflake') {
+          setDataSource(health.snowflake_connected ? 'snowflake-live' : 'snowflake-connecting');
+        } else if (configuredMode === 'mock') {
+          setDataSource('mock');
+        } else {
+          setDataSource('unavailable');
+        }
+
+        let storesData;
+        if (configuredMode === 'snowflake' && !health.snowflake_connected) {
+          // Establish single OAuth session sequentially before dispatching parallel queries
+          storesData = await api.getStores();
+        }
+
+        const [resolvedStores, kpiData, cannibData, overlapData, transData, keplerData] = await Promise.all([
+          storesData ? Promise.resolve(storesData) : api.getStores(),
           api.getCannibalizationKPIs(),
           api.getStoreCannibalization(),
           api.getPairwiseOverlap(),
@@ -50,23 +74,37 @@ export default function App() {
           api.getKeplerDatasets(),
         ]);
 
-        setStores(storesRes.data);
-        setKpis(kpiRes.data);
-        setCannibalizationData(cannibRes.data);
-        setPairwiseOverlap(overlapRes.data);
-        setTransitions(transRes.data);
-        setKeplerDatasets(keplerRes.data);
-        setDataSource(kpiRes.source);
+        if (!active) return;
+
+        if (configuredMode === 'snowflake') {
+          const verifiedHealth = await api.getHealth();
+          if (!active) return;
+          setDataSource(verifiedHealth.snowflake_connected ? 'snowflake-live' : 'snowflake-unavailable');
+        }
+
+        setStores(resolvedStores);
+        setKpis(kpiData);
+        setCannibalizationData(cannibData);
+        setPairwiseOverlap(overlapData);
+        setTransitions(transData);
+        setKeplerDatasets(keplerData);
         setError(null);
       } catch (err) {
+        if (!active) return;
         console.error('Failed to load analytics data:', err);
+        setDataSource(configuredMode === 'snowflake' ? 'snowflake-unavailable' : 'unavailable');
         setError(err.message || 'Failed to connect to analytics services.');
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     }
 
     loadData();
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (
@@ -123,8 +161,35 @@ export default function App() {
         </ErrorBoundary>
       </main>
 
-      <footer className="bg-slate-900 border-t border-slate-800 py-4 px-6 text-center text-xs text-slate-500">
-        GeoPulse: Hyper-Local Retail Mobility Analytics — Week 3 Milestone • Candidate stores and pings are synthetic constructs (geopulse_synthetic_v1).
+      <footer className="bg-slate-900 border-t border-slate-800 py-5 px-4 sm:px-6 text-xs text-slate-300">
+        <div className="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="font-semibold text-white text-sm tracking-tight">
+              GeoPulse · Hyper-Local Retail Mobility Analytics
+            </div>
+            <p className="text-slate-300 leading-relaxed">
+              Candidate stores and pings are synthetic constructs (geopulse_synthetic_v1).
+            </p>
+          </div>
+
+          <div className="space-y-1 lg:text-right">
+            {kpis && (
+              <div className="text-slate-200 leading-relaxed">
+                <span className="text-slate-400 font-medium">Observation Window:</span>{' '}
+                <span className="font-medium text-white tabular-nums">
+                  {formatObservationWindow(
+                    kpis.observation_window_start_ist,
+                    kpis.observation_window_end_ist,
+                    kpis.observation_timezone
+                  )}
+                </span>
+              </div>
+            )}
+            <p className="text-amber-300 leading-relaxed">
+              <span className="font-semibold">Methodology Disclaimer:</span> Synthetic mobility trajectory overlap; not indicative of commercial revenue cannibalization.
+            </p>
+          </div>
+        </div>
       </footer>
     </div>
   );
