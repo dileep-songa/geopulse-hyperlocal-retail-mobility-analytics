@@ -1,0 +1,16 @@
+# GeoPulse Python Spatial & H3 Analytics Dependencies (Windows `.venv` Only)
+# Documents ONLY the isolated `.venv` spatial analytics environment on Windows.
+# This is NOT the complete project dependency set:
+#   - Backend FastAPI + Snowflake runtime lives separately in `.venv-backend/`
+#   - dbt Snowflake CLI runtime lives separately in `venv/`
+#   - Project-wide testing (`pytest`) and offline DuckDB parity tools run separately
+
+apache-sedona==1.9.1
+h3==4.5.1
+numpy==2.5.5
+pandas==2.3.3
+pyspark==3.5.9
+python-dateutil==4.0.0
+pytz==2026.6
+shapely==2.2.0
+tzdata==2026.6
