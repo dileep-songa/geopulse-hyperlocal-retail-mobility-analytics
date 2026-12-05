@@ -1,0 +1,20 @@
+# GeoPulse Week 4 (Phase 2A): Tracked dbt Snowflake Profile Template (Zero Secrets)
+# Copy this template to the gitignored local `airflow/profiles/profiles.yml` before
+# starting Docker Compose (`docker compose up`).
+# Mounted read-only into Airflow containers at /opt/geopulse/dbt_profiles/profiles.yml.
+
+geopulse_analytics:
+  target: prod
+  outputs:
+    prod:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      password: "{{ env_var('SNOWFLAKE_PASSWORD') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE') }}"
+      schema: "{{ env_var('SNOWFLAKE_SCHEMA') }}"
+      threads: 2
+      client_session_keep_alive: false
+      query_tag: "geopulse_week4_airflow_dbt"

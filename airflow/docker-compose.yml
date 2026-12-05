@@ -1,0 +1,136 @@
+# GeoPulse Week 4 (Phase 2A): Containerized Apache Airflow Stack (LocalExecutor)
+#
+# Pre-launch Requirements (do NOT store secrets here):
+#   1. Create gitignored runtime env file `../.env.airflow` (matched by `.gitignore` `.env.*`)
+#      providing Postgres, Airflow Fernet/Webserver, admin, and Snowflake variables:
+#      POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB,
+#      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN,
+#      AIRFLOW__CORE__FERNET_KEY, AIRFLOW__WEBSERVER__SECRET_KEY,
+#      AIRFLOW_ADMIN_USER, AIRFLOW_ADMIN_PASSWORD, AIRFLOW_ADMIN_EMAIL,
+#      SNOWFLAKE_ACCOUNT, SNOWFLAKE_USER, SNOWFLAKE_PASSWORD,
+#      SNOWFLAKE_ROLE, SNOWFLAKE_DATABASE, SNOWFLAKE_WAREHOUSE, SNOWFLAKE_SCHEMA.
+#   2. Ensure host/WSL2 memory headroom satisfies Phase 1B's >= 4.00 GiB RAM preflight gate
+#      before running PySpark H3 jobs.
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: geopulse-airflow:2.11.2-python3.12
+  env_file:
+    - ../.env.airflow
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    # Sequential execution controls to avoid Spark/dbt memory contention on 15.23 GiB host
+    AIRFLOW__CORE__PARALLELISM: "2"
+    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "1"
+    AIRFLOW__CORE__MAX_ACTIVE_RUNS_PER_DAG: "1"
+    AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
+    AIRFLOW__WEBSERVER__WORKERS: "1"
+    AIRFLOW__LOGGING__BASE_LOG_FOLDER: /opt/airflow/logs
+    JAVA_HOME: /opt/java/openjdk
+    GEOPULSE_PROJECT_ROOT: /opt/geopulse
+    GEOPULSE_SPARK_PYTHON: /opt/geopulse/venvs/spark/bin/python
+    GEOPULSE_DBT_BIN: /opt/geopulse/venvs/dbt/bin/dbt
+    DBT_PROFILES_DIR: /opt/geopulse/dbt_profiles
+    DBT_TARGET_PATH: /tmp/dbt_target
+    DBT_LOG_PATH: /tmp/dbt_logs
+  volumes:
+    - ./dags:/opt/airflow/dags:ro
+    - ./logs:/opt/airflow/logs
+    - ./profiles/profiles.yml:/opt/geopulse/dbt_profiles/profiles.yml:ro
+    - ../src:/opt/geopulse/src:ro
+    - ../dbt:/opt/geopulse/dbt:ro
+    - ../data/raw:/opt/geopulse/data/raw:ro
+    - ../data/reference:/opt/geopulse/data/reference:ro
+    - ../data/processed/store_catchment_memberships:/opt/geopulse/data/processed/store_catchment_memberships:ro
+    # Narrowly scoped writable mount strictly for date-partitioned Phase 1B Spark outputs
+    - ../data/processed/week4_h3_spark:/opt/geopulse/data/processed/week4_h3_spark
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    env_file:
+      - ../.env.airflow
+    volumes:
+      - postgres_db_volume:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER:?POSTGRES_USER must be set}\" -d \"$${POSTGRES_DB:?POSTGRES_DB must be set}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        : "$${AIRFLOW__DATABASE__SQL_ALCHEMY_CONN:?AIRFLOW__DATABASE__SQL_ALCHEMY_CONN must be set}"
+        : "$${AIRFLOW__CORE__FERNET_KEY:?AIRFLOW__CORE__FERNET_KEY must be set}"
+        : "$${AIRFLOW__WEBSERVER__SECRET_KEY:?AIRFLOW__WEBSERVER__SECRET_KEY must be set}"
+        : "$${AIRFLOW_ADMIN_USER:?AIRFLOW_ADMIN_USER must be set}"
+        : "$${AIRFLOW_ADMIN_PASSWORD:?AIRFLOW_ADMIN_PASSWORD must be set}"
+        airflow db migrate
+        if ! airflow users list --output plain 2>/dev/null | awk 'NR>1 {print $$2}' | grep -Fxq "$${AIRFLOW_ADMIN_USER}"; then
+          airflow users create \
+            --username "$${AIRFLOW_ADMIN_USER}" \
+            --password "$${AIRFLOW_ADMIN_PASSWORD}" \
+            --firstname GeoPulse \
+            --lastname Admin \
+            --role Admin \
+            --email "$${AIRFLOW_ADMIN_EMAIL:-airflow@example.com}"
+        fi
+    mem_limit: 1024m
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "127.0.0.1:8080:8080"
+    mem_limit: 1024m
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    # No sub-4 GiB container mem_limit here so Phase 1B's >= 4.00 GiB memory preflight
+    # and 1536m Spark driver remain unobstructed inside the WSL2 VM.
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - 'CONNECTION_CHECK_MAX_COUNT=0 airflow jobs check --job-type SchedulerJob --hostname "$$(hostname)"'
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  postgres_db_volume:

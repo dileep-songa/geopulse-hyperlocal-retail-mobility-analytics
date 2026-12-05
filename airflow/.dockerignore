@@ -1,0 +1,45 @@
+# GeoPulse Week 4 Airflow Docker Build Context Exclusions
+# Keep image layers minimal and prevent any secrets, data, or Windows artifacts
+# from entering the Docker build context.
+
+# Version control & editor metadata
+.git/
+.gitignore
+.gitattributes
+.editorconfig
+.vscode/
+.idea/
+
+# Environment files, credentials & dbt profiles (never bake into image)
+.env
+.env.*
+profiles/
+*.yml
+!docker-compose.yml
+*.pem
+*.key
+*.crt
+*.cert
+*credentials*
+*secrets*
+
+# Logs, local SQLite/Airflow state & caches
+logs/
+*.log
+airflow.db
+airflow.cfg
+webserver_config.py
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local Python virtual environments & data directories
+.venv/
+.venv-backend/
+venv/
+data/
+dags/
+tools/
+target/
+dbt_packages/
+*.jar
