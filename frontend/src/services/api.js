@@ -86,4 +86,30 @@ export const api = {
   async getKeplerConfig() {
     return fetchJson(`${BASE_URL}/kepler/config`);
   },
+
+  async getH3HourlyActivity({
+    h3Resolution = null,
+    localDate = null,
+    hourOfDay = null,
+    observedOnly = false,
+  } = {}) {
+    let url = `${BASE_URL}/analytics/h3-hourly`;
+    const params = new URLSearchParams();
+    if (h3Resolution !== null && h3Resolution !== undefined) {
+      params.append("h3_resolution", String(h3Resolution));
+    }
+    if (localDate) {
+      params.append("local_date", localDate);
+    }
+    if (hourOfDay !== null && hourOfDay !== undefined) {
+      params.append("hour_of_day", String(hourOfDay));
+    }
+    if (observedOnly) {
+      params.append("observed_only", "true");
+    }
+    if (params.toString()) {
+      url += `?${params.toString()}`;
+    }
+    return fetchJson(url);
+  },
 };

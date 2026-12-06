@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Header from './components/Header';
 import KPIBanner from './components/KPIBanner';
 import FilterBar from './components/FilterBar';
+import H3TimeControls from './components/H3TimeControls';
 import KeplerMap from './components/KeplerMap';
 import StoreTable from './components/StoreTable';
 import OverlapMatrix from './components/OverlapMatrix';
@@ -10,6 +11,15 @@ import LoadingSpinner from './components/LoadingSpinner';
 import ErrorBoundary from './components/ErrorBoundary';
 import { api } from './services/api';
 import { formatObservationWindow } from './utils/formatters';
+import {
+  DEFAULT_H3_DATE,
+  DEFAULT_H3_HOUR,
+  DEFAULT_H3_RESOLUTION,
+  getPreferredHourForDate,
+  indexH3HourlyRows,
+  sliceH3HourlyFrame,
+  stepH3Hour,
+} from './utils/h3Helpers';
 
 export default function App() {
   const [loading, setLoading] = useState(true);
@@ -23,12 +33,23 @@ export default function App() {
   const [transitions, setTransitions] = useState([]);
   const [keplerDatasets, setKeplerDatasets] = useState(null);
 
+  // Week 4 H3 spatial-temporal state
+  const [h3Indexed, setH3Indexed] = useState(null);
+  const [h3Status, setH3Status] = useState('loading');
+  const [h3StatusMessage, setH3StatusMessage] = useState(null);
+  const [h3Resolution, setH3Resolution] = useState(DEFAULT_H3_RESOLUTION);
+  const [h3Date, setH3Date] = useState(DEFAULT_H3_DATE);
+  const [h3Hour, setH3Hour] = useState(DEFAULT_H3_HOUR);
+  const [h3IncludeZero, setH3IncludeZero] = useState(false);
+  const [h3Playing, setH3Playing] = useState(false);
+
   // Filter state
   const [selectedStore, setSelectedStore] = useState(null);
   const [layerVisibility, setLayerVisibility] = useState({
     catchments: true,
     transitions: true,
     overlapLens: true,
+    h3Hexagons: true,
   });
 
   const toggleLayer = (layerName) => {
@@ -65,14 +86,16 @@ export default function App() {
           storesData = await api.getStores();
         }
 
-        const [resolvedStores, kpiData, cannibData, overlapData, transData, keplerData] = await Promise.all([
-          storesData ? Promise.resolve(storesData) : api.getStores(),
-          api.getCannibalizationKPIs(),
-          api.getStoreCannibalization(),
-          api.getPairwiseOverlap(),
-          api.getCrossCatchmentTransitions(),
-          api.getKeplerDatasets(),
-        ]);
+        const [resolvedStores, kpiData, cannibData, overlapData, transData, keplerData, h3Result] =
+          await Promise.all([
+            storesData ? Promise.resolve(storesData) : api.getStores(),
+            api.getCannibalizationKPIs(),
+            api.getStoreCannibalization(),
+            api.getPairwiseOverlap(),
+            api.getCrossCatchmentTransitions(),
+            api.getKeplerDatasets(),
+            api.getH3HourlyActivity().catch((h3Err) => ({ __h3Error: h3Err })),
+          ]);
 
         if (!active) return;
 
@@ -88,6 +111,29 @@ export default function App() {
         setPairwiseOverlap(overlapData);
         setTransitions(transData);
         setKeplerDatasets(keplerData);
+
+        if (h3Result && !h3Result.__h3Error && Array.isArray(h3Result.rows)) {
+          const indexed = indexH3HourlyRows(h3Result.rows);
+          const initRes = indexed.resolutions.includes(DEFAULT_H3_RESOLUTION)
+            ? DEFAULT_H3_RESOLUTION
+            : indexed.resolutions[0] || DEFAULT_H3_RESOLUTION;
+          const resDates = indexed.datesByResolution[initRes] || [DEFAULT_H3_DATE];
+          const initDate = resDates.includes(DEFAULT_H3_DATE) ? DEFAULT_H3_DATE : resDates[0];
+          const initHour = getPreferredHourForDate(indexed, initRes, initDate, DEFAULT_H3_HOUR);
+          setH3Indexed(indexed);
+          setH3Resolution(initRes);
+          setH3Date(initDate);
+          setH3Hour(initHour);
+          setH3Status('ready');
+          setH3StatusMessage(null);
+        } else {
+          setH3Indexed(null);
+          setH3Status('unavailable');
+          setH3StatusMessage(
+            h3Result?.__h3Error?.message || 'H3 hourly endpoint unavailable in current mode.'
+          );
+        }
+
         setError(null);
       } catch (err) {
         if (!active) return;
@@ -106,6 +152,67 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  // 24-hour IST playback timer
+  useEffect(() => {
+    if (!h3Playing || h3Status !== 'ready') {
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      setH3Hour((prev) => stepH3Hour(prev, 1));
+    }, 900);
+    return () => clearInterval(timer);
+  }, [h3Playing, h3Status]);
+
+  const availableH3Dates = useMemo(() => {
+    if (!h3Indexed) return [DEFAULT_H3_DATE];
+    return h3Indexed.datesByResolution?.[h3Resolution] || [DEFAULT_H3_DATE];
+  }, [h3Indexed, h3Resolution]);
+
+  const observedHoursForSlot = useMemo(() => {
+    if (!h3Indexed) return [];
+    return h3Indexed.observedHoursMap?.[`${h3Resolution}|${h3Date}`] || [];
+  }, [h3Indexed, h3Resolution, h3Date]);
+
+  const h3Slice = useMemo(() => {
+    if (h3Status !== 'ready' || !h3Indexed) {
+      return null;
+    }
+    return sliceH3HourlyFrame(h3Indexed, {
+      resolution: h3Resolution,
+      localDate: h3Date,
+      hourOfDay: h3Hour,
+      selectedStore,
+      includeZeroObservation: h3IncludeZero,
+    });
+  }, [h3Status, h3Indexed, h3Resolution, h3Date, h3Hour, selectedStore, h3IncludeZero]);
+
+  const handleChangeH3Resolution = (nextRes) => {
+    setH3Resolution(nextRes);
+    const dates = h3Indexed?.datesByResolution?.[nextRes] || [DEFAULT_H3_DATE];
+    if (!dates.includes(h3Date) && dates[0]) {
+      setH3Date(dates[0]);
+    }
+  };
+
+  const handleChangeH3Date = (nextDate) => {
+    setH3Playing(false);
+    setH3Date(nextDate);
+    if (h3Indexed) {
+      const nextObserved = h3Indexed.observedHoursMap?.[`${h3Resolution}|${nextDate}`] || [];
+      if (!nextObserved.includes(h3Hour) && nextObserved.length > 0) {
+        setH3Hour(getPreferredHourForDate(h3Indexed, h3Resolution, nextDate, h3Hour));
+      }
+    }
+  };
+
+  const handleResetH3 = () => {
+    setH3Playing(false);
+    setH3Resolution(DEFAULT_H3_RESOLUTION);
+    setH3Date(DEFAULT_H3_DATE);
+    setH3Hour(DEFAULT_H3_HOUR);
+    setH3IncludeZero(false);
+  };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
@@ -133,6 +240,39 @@ export default function App() {
                 onToggleLayer={toggleLayer}
               />
 
+              {/* 2B. Week 4 H3 24-Hour Spatial-Temporal Controls */}
+              <H3TimeControls
+                resolution={h3Resolution}
+                onChangeResolution={handleChangeH3Resolution}
+                availableResolutions={h3Indexed?.resolutions}
+                localDate={h3Date}
+                onChangeDate={handleChangeH3Date}
+                availableDates={availableH3Dates}
+                hourOfDay={h3Hour}
+                onChangeHour={(nextH) => {
+                  setH3Playing(false);
+                  setH3Hour(nextH);
+                }}
+                observedHours={observedHoursForSlot}
+                isPlaying={h3Playing}
+                onTogglePlay={() => setH3Playing((p) => !p)}
+                onPrevHour={() => {
+                  setH3Playing(false);
+                  setH3Hour((h) => stepH3Hour(h, -1));
+                }}
+                onNextHour={() => {
+                  setH3Playing(false);
+                  setH3Hour((h) => stepH3Hour(h, 1));
+                }}
+                onReset={handleResetH3}
+                includeZeroObservation={h3IncludeZero}
+                onToggleIncludeZeroObservation={setH3IncludeZero}
+                summary={h3Slice?.summary || null}
+                h3Status={h3Status}
+                h3StatusMessage={h3StatusMessage}
+                selectedStore={selectedStore}
+              />
+
               {/* 3. Kepler.gl Map Topology Visualization */}
               <KeplerMap
                 stores={stores}
@@ -142,6 +282,8 @@ export default function App() {
                 selectedStore={selectedStore}
                 onSelectStore={setSelectedStore}
                 layerVisibility={layerVisibility}
+                h3Slice={h3Slice}
+                h3Enabled={h3Status === 'ready'}
               />
 
               {/* 4. Store Cannibalization Table */}

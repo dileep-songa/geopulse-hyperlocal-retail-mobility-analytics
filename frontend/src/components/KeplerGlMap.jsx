@@ -8,12 +8,14 @@ import {
   loadMapStyleErr,
   wrapTo,
 } from '@kepler.gl/actions';
-import { processGeojson } from '@kepler.gl/processors';
+import { processGeojson, processRowObject } from '@kepler.gl/processors';
 import { Map } from 'lucide-react';
 import {
   GEOPULSE_MAP_ID,
   GEOPULSE_BASEMAP_STYLE_ID,
+  GEOPULSE_H3_DATASET_META,
   enrichKeplerStoreFeatures,
+  buildH3DatasetEntry,
   buildKeplerDatasetEntries,
   buildKeplerMapConfig,
   getLayerVisibilityUpdates,
@@ -30,11 +32,14 @@ export default function KeplerGlMap({
   keplerDatasets,
   selectedStore = null,
   onSelectStore,
-  layerVisibility = { catchments: true, transitions: true, overlapLens: true },
+  layerVisibility = { catchments: true, transitions: true, overlapLens: true, h3Hexagons: true },
+  h3Slice = null,
+  h3Enabled = false,
 }) {
   const dispatch = useDispatch();
   const initializedRef = useRef(false);
-  const lastDatasetSignatureRef = useRef(null);
+  const lastGeoSignatureRef = useRef(null);
+  const lastH3SignatureRef = useRef(null);
   const mapContainerRef = useRef(null);
   const [mapSize, setMapSize] = useState({ width: 960, height: 540 });
 
@@ -71,8 +76,8 @@ export default function KeplerGlMap({
     return () => window.removeEventListener('resize', updateSize);
   }, []);
 
-  // Load all 5 datasets and configure 5 Kepler layers + token-free Carto basemap on mount,
-  // then synchronize FilterBar store selections cleanly via replaceDataInMap
+  // Load all datasets and configure Kepler layers + token-free Carto basemap on mount,
+  // then synchronize store filters or hourly H3 slices via fast targeted replaceDataInMap calls.
   useEffect(() => {
     if (!keplerDatasets) return;
 
@@ -88,26 +93,47 @@ export default function KeplerGlMap({
       )
     );
 
-    const entries = buildKeplerDatasetEntries(
-      enrichedDatasets,
-      selectedStore,
-      processGeojson,
-      { preserveStoreContext: true }
-    );
-    if (entries.length === 0) return;
+    const h3Options = h3Enabled && h3Slice
+      ? {
+          h3Rows: h3Slice.rows,
+          h3TemplateRow: h3Slice.templateRow,
+          processRowObject,
+        }
+      : {};
 
-    const signature = JSON.stringify({
+    const geoSignature = JSON.stringify({
       selectedStore: selectedStore || null,
       hasVisitorTooltipData,
-      counts: entries.map((e) => [e.info.id, e.data.rows.length]),
+      storeCount: enrichedDatasets?.stores?.features?.length || 0,
     });
 
+    const h3Signature = h3Enabled && h3Slice
+      ? JSON.stringify({
+          resolution: h3Slice.summary?.resolution,
+          localDate: h3Slice.summary?.localDate,
+          hourOfDay: h3Slice.summary?.hourOfDay,
+          rowCount: h3Slice.rows?.length || 0,
+          totalPings: h3Slice.summary?.totalPings || 0,
+          selectedStore: selectedStore || null,
+        })
+      : 'disabled';
+
     if (!initializedRef.current) {
+      const entries = buildKeplerDatasetEntries(
+        enrichedDatasets,
+        selectedStore,
+        processGeojson,
+        { preserveStoreContext: true, ...h3Options }
+      );
+      if (entries.length === 0) return;
+
       const datasetsToLoad = entries.map(({ info, data }) => ({ info, data }));
       const config = buildKeplerMapConfig({
         layerVisibility,
         styleType: GEOPULSE_BASEMAP_STYLE_ID,
         includeVisitorTooltip: hasVisitorTooltipData,
+        includeH3Layer: Boolean(h3Enabled && h3Slice),
+        h3Resolution: h3Slice?.summary?.resolution || 9,
       });
 
       const dispatchResult = dispatch(
@@ -135,46 +161,88 @@ export default function KeplerGlMap({
         });
       }
       initializedRef.current = true;
-      lastDatasetSignatureRef.current = signature;
+      lastGeoSignatureRef.current = geoSignature;
+      lastH3SignatureRef.current = h3Signature;
       return;
     }
 
-    if (lastDatasetSignatureRef.current === signature) {
+    const geoChanged = lastGeoSignatureRef.current !== geoSignature;
+    const h3Changed = h3Enabled && h3Slice && lastH3SignatureRef.current !== h3Signature;
+
+    if (!geoChanged && !h3Changed) {
       return;
     }
 
     let cancelled = false;
 
-    const syncFilteredDatasets = async () => {
-      for (const { info, data } of entries) {
-        if (cancelled) return;
-        const replaceResult = dispatch(
-          wrapTo(
-            GEOPULSE_MAP_ID,
-            replaceDataInMap({
-              datasetToReplaceId: info.id,
-              datasetToUse: { info, data },
-              options: { keepExistingConfig: true, centerMap: false },
-            })
-          )
+    const syncDatasets = async () => {
+      if (geoChanged) {
+        const entries = buildKeplerDatasetEntries(
+          enrichedDatasets,
+          selectedStore,
+          processGeojson,
+          { preserveStoreContext: true, ...h3Options }
         );
-        if (replaceResult && typeof replaceResult.then === 'function') {
-          await replaceResult;
+        for (const { info, data } of entries) {
+          if (cancelled) return;
+          const replaceResult = dispatch(
+            wrapTo(
+              GEOPULSE_MAP_ID,
+              replaceDataInMap({
+                datasetToReplaceId: info.id,
+                datasetToUse: { info, data },
+                options: { keepExistingConfig: true, centerMap: false },
+              })
+            )
+          );
+          if (replaceResult && typeof replaceResult.then === 'function') {
+            await replaceResult;
+          }
         }
+        if (!cancelled) {
+          lastGeoSignatureRef.current = geoSignature;
+          if (h3Changed) {
+            lastH3SignatureRef.current = h3Signature;
+          }
+        }
+        return;
       }
-      if (!cancelled) {
-        lastDatasetSignatureRef.current = signature;
+
+      if (h3Changed) {
+        const h3Entry = buildH3DatasetEntry(
+          h3Slice.rows,
+          processRowObject,
+          h3Slice.templateRow
+        );
+        if (h3Entry && !cancelled) {
+          const replaceResult = dispatch(
+            wrapTo(
+              GEOPULSE_MAP_ID,
+              replaceDataInMap({
+                datasetToReplaceId: GEOPULSE_H3_DATASET_META.id,
+                datasetToUse: { info: h3Entry.info, data: h3Entry.data },
+                options: { keepExistingConfig: true, centerMap: false },
+              })
+            )
+          );
+          if (replaceResult && typeof replaceResult.then === 'function') {
+            await replaceResult;
+          }
+        }
+        if (!cancelled) {
+          lastH3SignatureRef.current = h3Signature;
+        }
       }
     };
 
-    syncFilteredDatasets().catch((err) => {
-      console.warn('Kepler.gl dataset filter sync warning:', err);
+    syncDatasets().catch((err) => {
+      console.warn('Kepler.gl dataset sync warning:', err);
     });
 
     return () => {
       cancelled = true;
     };
-  }, [keplerDatasets, cannibalizationData, selectedStore, dispatch, layerVisibility]);
+  }, [keplerDatasets, cannibalizationData, selectedStore, dispatch, layerVisibility, h3Enabled, h3Slice]);
 
   // Synchronize FilterBar layer checkboxes with actual Kepler.gl Redux layer visibility
   useEffect(() => {
@@ -207,6 +275,11 @@ export default function KeplerGlMap({
           <span className="text-xs font-mono tabular-nums hidden sm:inline">
             Bengaluru Corridor: 12.9780°N, 77.6400°E
           </span>
+          {h3Enabled && h3Slice?.summary && (
+            <span className="text-xs bg-teal-950/90 border border-teal-800 px-2 py-0.5 rounded text-teal-200 font-mono font-medium">
+              H3 Res {h3Slice.summary.resolution} • {h3Slice.summary.hourLabelIst}
+            </span>
+          )}
           <span className="text-xs bg-slate-800 border border-slate-700 px-2 py-0.5 rounded text-slate-200 font-medium">
             {selectedStore ? `Focus: ${selectedStore}` : 'Focus: All 4 Stores'}
           </span>
@@ -279,6 +352,11 @@ export default function KeplerGlMap({
           width={mapSize.width}
           height={mapSize.height}
         />
+        {h3Enabled && layerVisibility?.h3Hexagons !== false && h3Slice?.summary?.isEmptyHour && (
+          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-lg bg-slate-950/90 border border-amber-700/60 text-amber-200 text-xs shadow-lg backdrop-blur-sm">
+            No observation recorded at <span className="font-mono">{h3Slice.summary.hourLabelIst}</span> ({h3Slice.summary.localDate}) — 0 active H3 hexagons
+          </div>
+        )}
       </div>
     </div>
   );

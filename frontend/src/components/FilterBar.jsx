@@ -83,6 +83,18 @@ export default function FilterBar({
           />
           <span>Shared Lens Area</span>
         </label>
+
+        {typeof layerVisibility.h3Hexagons === 'boolean' && (
+          <label className="flex items-center gap-1.5 px-2 py-1 rounded bg-teal-950/60 border border-teal-800/60 hover:bg-teal-900/50 cursor-pointer text-teal-200 select-none">
+            <input
+              type="checkbox"
+              checked={layerVisibility.h3Hexagons}
+              onChange={() => onToggleLayer('h3Hexagons')}
+              className="rounded border-slate-700 text-teal-500 focus:ring-0 w-3.5 h-3.5 bg-slate-900"
+            />
+            <span>3D H3 Hexagons</span>
+          </label>
+        )}
       </div>
     </div>
   );

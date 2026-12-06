@@ -7,6 +7,18 @@ import {
   getStoreLabelDisplay,
   getStoreTooltipDetails,
 } from '../utils/mapHelpers.js';
+import { getH3BoundaryLngLat } from '../utils/h3Helpers.js';
+
+const H3_SEQ_COLORS = ['#0F766E', '#14B8A6', '#22D3EE', '#FACC15', '#F97316', '#EF4444'];
+
+function pickH3Color(totalPings, maxPings) {
+  if (!totalPings || maxPings <= 0) {
+    return '#334155';
+  }
+  const ratio = Math.min(1, Math.max(0, totalPings / maxPings));
+  const idx = Math.min(H3_SEQ_COLORS.length - 1, Math.floor(ratio * H3_SEQ_COLORS.length));
+  return H3_SEQ_COLORS[idx];
+}
 
 // Study area geodetic bounding box (Bangalore Indiranagar / Koramangala retail corridor)
 const BBOX = {
@@ -40,6 +52,7 @@ export default function KeplerMap({
   selectedStore,
   onSelectStore,
   layerVisibility,
+  h3Slice = null,
 }) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -85,6 +98,31 @@ export default function KeplerMap({
     }
     return map;
   }, [cannibalizationData]);
+
+  const h3SvgPolygons = useMemo(() => {
+    if (!h3Slice?.rows?.length || layerVisibility?.h3Hexagons === false) {
+      return [];
+    }
+    const maxPings = h3Slice?.summary?.maxCellPings || 1;
+    return h3Slice.rows
+      .map((row) => {
+        const ring = getH3BoundaryLngLat(row.hex_id);
+        if (!ring || ring.length < 3) return null;
+        const svgPath =
+          ring
+            .map(([lon, lat], idx) => {
+              const [px, py] = project(lon, lat);
+              return `${idx === 0 ? 'M' : 'L'} ${px.toFixed(2)} ${py.toFixed(2)}`;
+            })
+            .join(' ') + ' Z';
+        return {
+          ...row,
+          svgPath,
+          fillColor: row.total_pings > 0 ? pickH3Color(row.total_pings, maxPings) : 'transparent',
+        };
+      })
+      .filter(Boolean);
+  }, [h3Slice, layerVisibility?.h3Hexagons, project]);
 
   const handleMouseMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -191,6 +229,31 @@ export default function KeplerMap({
           {/* Geographic Coordinates Axis Reference */}
           <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} stroke="#334155" strokeDasharray="3 3" />
           <line x1={padding} y1={padding} x2={padding} y2={height - padding} stroke="#334155" strokeDasharray="3 3" />
+
+          {/* 0. Week 4 H3 Activity Hexagons */}
+          {h3SvgPolygons.map((cell) => {
+            const isEmpty = cell.total_pings === 0;
+            const isHovered = hoveredEntity?.type === 'h3' && hoveredEntity.id === cell.hex_id;
+            return (
+              <path
+                key={`svg_h3_${cell.hex_id}`}
+                d={cell.svgPath}
+                fill={cell.fillColor}
+                fillOpacity={isEmpty ? 0 : isHovered ? 0.85 : 0.56}
+                stroke={isHovered ? '#f8fafc' : isEmpty ? '#334155' : '#94a3b8'}
+                strokeWidth={isHovered ? 1.75 : 0.75}
+                strokeDasharray={isEmpty ? '2 2' : undefined}
+                className="cursor-pointer transition-opacity duration-150"
+                onMouseEnter={() =>
+                  setHoveredEntity({
+                    type: 'h3',
+                    id: cell.hex_id,
+                    data: cell,
+                  })
+                }
+              />
+            );
+          })}
 
           {/* 1. Catchment Buffers (32-gons) */}
           {layerVisibility.catchments &&
@@ -591,6 +654,42 @@ export default function KeplerMap({
                     <span className="font-mono font-semibold text-slate-200">
                       {hoveredEntity.data.total_shared_lens_pings}
                     </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {hoveredEntity.type === 'h3' && (
+              <div>
+                <div className="font-bold text-teal-400 border-b border-slate-800 pb-1 mb-1.5 font-mono">
+                  H3 Res {hoveredEntity.data.h3_resolution}: {hoveredEntity.data.hex_id}
+                </div>
+                <div className="space-y-1 text-slate-300">
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-400">Window (IST):</span>
+                    <span className="font-mono font-semibold text-white">
+                      {hoveredEntity.data.local_date} {hoveredEntity.data.hour_label_ist}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-400">Total Pings / Devices:</span>
+                    <span className="font-mono font-semibold text-teal-300">
+                      {hoveredEntity.data.total_pings} / {hoveredEntity.data.distinct_devices}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-400">Breakdown:</span>
+                    <span className="font-mono text-slate-200">{hoveredEntity.data.movement_summary}</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-400">Non-Vehicular / Dwell:</span>
+                    <span className="font-mono text-cyan-300">
+                      {hoveredEntity.data.non_vehicular_share_display} / {hoveredEntity.data.stationary_dwell_ratio_display}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-slate-400">Status:</span>
+                    <span className="text-slate-200 text-right">{hoveredEntity.data.catchment_status_display}</span>
                   </div>
                 </div>
               </div>

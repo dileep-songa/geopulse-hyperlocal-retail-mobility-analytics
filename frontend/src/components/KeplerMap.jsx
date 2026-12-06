@@ -17,6 +17,8 @@ export default function KeplerMap({
   selectedStore,
   onSelectStore,
   layerVisibility,
+  h3Slice = null,
+  h3Enabled = false,
 }) {
   // Mode selection: 'kepler' (Official WebGL/deck.gl) vs 'vector' (SVG topology)
   const [activeEngine, setActiveEngine] = useState('kepler');
@@ -77,6 +79,8 @@ export default function KeplerMap({
           selectedStore={selectedStore}
           onSelectStore={onSelectStore}
           layerVisibility={layerVisibility}
+          h3Slice={h3Slice}
+          h3Enabled={h3Enabled}
         />
       ) : (
         <CustomSvgMap
@@ -87,6 +91,7 @@ export default function KeplerMap({
           selectedStore={selectedStore}
           onSelectStore={onSelectStore}
           layerVisibility={layerVisibility}
+          h3Slice={h3Slice}
         />
       )}
     </div>
