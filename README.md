@@ -2,7 +2,7 @@
 
 [![Domain](https://img.shields.io/badge/Domain-Spatial%20Engineering%20%26%20Retail%20Analytics-blue.svg)](#project-overview--business-problem)
 [![Release](https://img.shields.io/badge/Milestone-Week%204%20Implemented-brightgreen.svg)](#known-limitations--scope-separation-week-3-vs-week-4)
-[![Tests](https://img.shields.io/badge/Tests-273%20Offline%20Python%20%7C%20104%20Snowflake%20dbt%20%7C%2024%20UI-success.svg)](#testing-and-validation)
+[![Tests](https://img.shields.io/badge/Tests-271%20Unique%20Python%20%7C%20104%20Snowflake%20dbt%20%7C%2024%20UI-success.svg)](#testing-and-validation)
 [![Data Provenance](https://img.shields.io/badge/Data-100%25%20Synthetic%20(geopulse__synthetic__v1)-purple.svg)](#data-provenance--synthetic-data-disclaimer)
 
 Deterministic spatial engineering, Snowflake/dbt mobility modeling, Apache Airflow + PySpark H3 orchestration, and an interactive 3D Kepler.gl & FastAPI analytics platform for evaluating hypothetical retail site overlap in Indiranagar, Bengaluru.
@@ -258,9 +258,9 @@ Open **`http://localhost:3000/`** in your browser. Note that if the backend is u
 
 All verification commands below were executed on Windows after final edits:
 
-### 1. Python Unit, API & DuckDB SQL Reconciliation Tests (`273` offline tests passed; `2` Spark JVM skipped)
+### 1. Python Unit, API & DuckDB SQL Reconciliation Tests (`271` unique offline passes; `2` Spark JVM skipped; `273` total Python tests)
 
-*(Set `DATA_SOURCE_MODE=mock` in PowerShell so `test_health_endpoint` asserts offline mock mode cleanly even if `.env` targets Snowflake.)*
+*(Set `DATA_SOURCE_MODE=mock` in PowerShell so `test_health_endpoint` asserts offline mock mode cleanly even if `.env` targets Snowflake. `test_airflow_dag_integrity.py` runs under both `pytest` and `.venv` `unittest`, so its `4` tests are counted only once in the unique offline total below.)*
 
 ```powershell
 $env:DATA_SOURCE_MODE = 'mock'
@@ -278,11 +278,11 @@ python -m pytest tests/ --ignore=tests/test_h3_aggregation.py --ignore=tests/tes
 | `tests/test_temporal_mobility_analytics.py` | 23 | Polygon clipping, 194 transitions, cannibalization, hourly parity |
 | `tests/test_dbt_offline_reconciliation.py` | 22 | In-memory DuckDB parity for all Snowflake dbt marts & singular invariants |
 | `tests/test_api.py` | 20 | FastAPI endpoints, Pydantic contracts, OAuth/Snowflake DAL mocking |
-| `tests/test_h3_api.py` | 4 | `/api/analytics/h3-hourly` OpenAPI, 21,624-row counts, `no_observation`, `400`/`404` |
-| `tests/test_airflow_dag_integrity.py` | 4 | Offline AST, Airflow `LocalExecutor` topology, cgroup/meminfo preflight, zero secret literals |
-| `tests/test_h3_aggregation.py` | 10 | H3 res 9/10 grid determinism, 10K canonical reconciliation, `no_observation` vs `unserved` |
-| `tests/test_h3_spark_aggregation.py` | 14 *(+2 skipped)* | PySpark H3 schema/parity/preflight checks (live JVM integration skipped unless `RUN_SPARK_TESTS=1`) |
-| **Total Verified Offline Python Tests** | **273** | **0 failures (4 Airflow tests also execute inside pytest = 249 pytest total)** |
+| `tests/test_h3_api.py` | 6 | `/api/analytics/h3-hourly` HTTP `TestClient` serialization/filters/`400`/`404`/`422` & 21,624×19 Phase 1A.1 parity |
+| `tests/test_airflow_dag_integrity.py` | 4 *(shared with pytest)* | Offline AST, Airflow `LocalExecutor` topology, cgroup/meminfo preflight, zero secret literals |
+| `tests/test_h3_aggregation.py` | 9 | H3 res 9/10 grid determinism, 10K canonical reconciliation, `no_observation` vs `unserved` |
+| `tests/test_h3_spark_aggregation.py` | 11 *(+2 skipped)* | PySpark H3 schema/parity/preflight checks (live JVM integration skipped unless `RUN_SPARK_TESTS=1`) |
+| **Unique Offline Python Passes** | **271** | **`251` pytest + `9` H3 ref + `11` H3 Spark (`273` total incl. `2` skipped live Spark tests)** |
 
 ### 2. Frontend Unit, Kepler.gl Integration & Production Build
 
@@ -394,7 +394,7 @@ geopulse-hyperlocal-retail-mobility-analytics/
 │   └── benchmark_100k.py                   # Single-node 100K local Spark spatial benchmark
 ├── sql/snowflake/                          # Base Snowflake DDL templates
 ├── src/                                    # Core Python simulation, QA, Sedona & temporal engines
-├── tests/                                  # Python unit, API & DuckDB SQL parity tests (241 tests)
+├── tests/                                  # Python unit, API, Airflow & DuckDB SQL parity tests (271 unique offline passes; 2 Spark skipped)
 └── tools/shims/                            # Pure-Java Windows Hadoop filesystem shim
 ```
 

@@ -37,6 +37,10 @@ export const GEOPULSE_H3_DATASET_META = {
 
 export const GEOPULSE_H3_LAYER_ID = 'h3_3d_layer';
 
+export function getH3ElevationScale(h3Resolution) {
+  return Number(h3Resolution) === 10 ? 18 : 26;
+}
+
 const DEFAULT_LAYER_VISIBILITY = {
   catchments: true,
   transitions: true,
@@ -554,7 +558,7 @@ export function buildKeplerMapConfig({
                       enable3d: true,
                       sizeRange: [0, 500],
                       coverageRange: [0, 1],
-                      elevationScale: Number(h3Resolution) === 10 ? 18 : 26,
+                      elevationScale: getH3ElevationScale(h3Resolution),
                       filled: true,
                       outline: true,
                       strokeOpacity: 0.45,
@@ -697,6 +701,28 @@ export function getLayerVisibilityUpdates(visLayers, layerVisibility) {
     }
   }
   return updates;
+}
+
+/**
+ * Compute targeted visConfig update when switching between H3 resolutions 9 and 10
+ * without reinitializing the map or resetting GeoJSON store layers.
+ */
+export function getH3LayerResolutionUpdate(visLayers, h3Resolution) {
+  if (!Array.isArray(visLayers) || h3Resolution === null || h3Resolution === undefined) {
+    return null;
+  }
+  const layer = visLayers.find((l) => l.id === GEOPULSE_H3_LAYER_ID);
+  if (!layer) {
+    return null;
+  }
+  const desiredScale = getH3ElevationScale(h3Resolution);
+  if (layer.config?.visConfig?.elevationScale === desiredScale) {
+    return null;
+  }
+  return {
+    layer,
+    visConfigChange: { elevationScale: desiredScale },
+  };
 }
 
 /**

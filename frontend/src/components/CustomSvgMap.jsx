@@ -230,31 +230,6 @@ export default function KeplerMap({
           <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} stroke="#334155" strokeDasharray="3 3" />
           <line x1={padding} y1={padding} x2={padding} y2={height - padding} stroke="#334155" strokeDasharray="3 3" />
 
-          {/* 0. Week 4 H3 Activity Hexagons */}
-          {h3SvgPolygons.map((cell) => {
-            const isEmpty = cell.total_pings === 0;
-            const isHovered = hoveredEntity?.type === 'h3' && hoveredEntity.id === cell.hex_id;
-            return (
-              <path
-                key={`svg_h3_${cell.hex_id}`}
-                d={cell.svgPath}
-                fill={cell.fillColor}
-                fillOpacity={isEmpty ? 0 : isHovered ? 0.85 : 0.56}
-                stroke={isHovered ? '#f8fafc' : isEmpty ? '#334155' : '#94a3b8'}
-                strokeWidth={isHovered ? 1.75 : 0.75}
-                strokeDasharray={isEmpty ? '2 2' : undefined}
-                className="cursor-pointer transition-opacity duration-150"
-                onMouseEnter={() =>
-                  setHoveredEntity({
-                    type: 'h3',
-                    id: cell.hex_id,
-                    data: cell,
-                  })
-                }
-              />
-            );
-          })}
-
           {/* 1. Catchment Buffers (32-gons) */}
           {layerVisibility.catchments &&
             storePolygons.map((s) => {
@@ -282,6 +257,36 @@ export default function KeplerMap({
                 />
               );
             })}
+
+          {/* 1B. Week 4 H3 Activity Hexagons (rendered above catchment fills so inside-catchment hover works) */}
+          {h3SvgPolygons.length > 0 && (
+            <g data-layer="svg-h3-layer">
+              {h3SvgPolygons.map((cell) => {
+                const isEmpty = cell.total_pings === 0;
+                const isHovered = hoveredEntity?.type === 'h3' && hoveredEntity.id === cell.hex_id;
+                return (
+                  <path
+                    key={`svg_h3_${cell.hex_id}`}
+                    data-h3-hex={cell.hex_id}
+                    d={cell.svgPath}
+                    fill={cell.fillColor}
+                    fillOpacity={isEmpty ? 0 : isHovered ? 0.85 : 0.56}
+                    stroke={isHovered ? '#f8fafc' : isEmpty ? '#334155' : '#94a3b8'}
+                    strokeWidth={isHovered ? 1.75 : 0.75}
+                    strokeDasharray={isEmpty ? '2 2' : undefined}
+                    className="cursor-pointer transition-opacity duration-150"
+                    onMouseEnter={() =>
+                      setHoveredEntity({
+                        type: 'h3',
+                        id: cell.hex_id,
+                        data: cell,
+                      })
+                    }
+                  />
+                );
+              })}
+            </g>
+          )}
 
           {/* 2. Transition Arcs (Inter-Catchment Movements) */}
           {layerVisibility.transitions &&
@@ -719,6 +724,12 @@ export default function KeplerMap({
             <span className="w-4 h-0.5 bg-amber-500 inline-block" />
             <span>Directed Transit Vectors</span>
           </div>
+          {layerVisibility?.h3Hexagons !== false && h3Slice && (
+            <div className="flex items-center gap-2" data-legend-item="h3-cells">
+              <span className="w-4 h-2.5 rounded-sm border border-slate-400/80 bg-gradient-to-r from-teal-600 via-cyan-400 to-amber-500 inline-block" />
+              <span>H3 Hourly Cells (Res {h3Slice.summary?.resolution || 9})</span>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -10,6 +10,7 @@ import {
   addDataToMap,
   replaceDataInMap,
   layerConfigChange,
+  layerVisConfigChange,
   wrapTo,
 } from '@kepler.gl/actions';
 import { processGeojson, processRowObject } from '@kepler.gl/processors';
@@ -25,6 +26,8 @@ import {
   buildKeplerDatasetEntries,
   buildKeplerMapConfig,
   getLayerVisibilityUpdates,
+  getH3ElevationScale,
+  getH3LayerResolutionUpdate,
 } from '../src/utils/mapHelpers.js';
 import {
   isValidH3Index,
@@ -327,20 +330,58 @@ test('3. Genuine Kepler.gl Redux loads 3D hexagonId layer, slices hours, and tog
       instance.visState.layers.find((l) => l.id === GEOPULSE_H3_LAYER_ID).config.isVisible,
       false
     );
+
+    // Resolution switching updates h3_3d_layer elevationScale via layerVisConfigChange while preserving all datasets
+    assert.strictEqual(getH3ElevationScale(9), 26);
+    assert.strictEqual(getH3ElevationScale(10), 18);
+    assert.strictEqual(
+      instance.visState.layers.find((l) => l.id === GEOPULSE_H3_LAYER_ID).config.visConfig.elevationScale,
+      26
+    );
+    const toRes10 = getH3LayerResolutionUpdate(instance.visState.layers, 10);
+    assert.ok(toRes10, 'Switching to Res 10 must emit elevationScale update');
+    assert.deepStrictEqual(toRes10.visConfigChange, { elevationScale: 18 });
+    geoStore.dispatch(wrapTo(GEOPULSE_MAP_ID, layerVisConfigChange(toRes10.layer, toRes10.visConfigChange)));
+    instance = geoStore.getState().keplerGl[GEOPULSE_MAP_ID];
+    assert.strictEqual(
+      instance.visState.layers.find((l) => l.id === GEOPULSE_H3_LAYER_ID).config.visConfig.elevationScale,
+      18
+    );
+    assert.strictEqual(Object.keys(instance.visState.datasets).length, 6);
+    assert.strictEqual(getH3LayerResolutionUpdate(instance.visState.layers, 10), null);
+
+    const toRes9 = getH3LayerResolutionUpdate(instance.visState.layers, 9);
+    assert.deepStrictEqual(toRes9.visConfigChange, { elevationScale: 26 });
+    geoStore.dispatch(wrapTo(GEOPULSE_MAP_ID, layerVisConfigChange(toRes9.layer, toRes9.visConfigChange)));
+    instance = geoStore.getState().keplerGl[GEOPULSE_MAP_ID];
+    assert.strictEqual(
+      instance.visState.layers.find((l) => l.id === GEOPULSE_H3_LAYER_ID).config.visConfig.elevationScale,
+      26
+    );
   } finally {
     globalThis.fetch = origFetch;
   }
 });
 
-test('4. H3 UI source wiring preserves accessibility and honest telemetry caveats', () => {
+test('4. H3 UI source wiring preserves accessibility, SVG hover order, legend, and caveats', () => {
   const sliderSrc = readFileSync(new URL('../src/components/H3TimeControls.jsx', import.meta.url), 'utf-8');
+  const svgSrc = readFileSync(new URL('../src/components/CustomSvgMap.jsx', import.meta.url), 'utf-8');
+  const keplerSrc = readFileSync(new URL('../src/components/KeplerGlMap.jsx', import.meta.url), 'utf-8');
   const apiSrc = readFileSync(new URL('../src/services/api.js', import.meta.url), 'utf-8');
   const appSrc = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf-8');
 
   assert.ok(apiSrc.includes('/analytics/h3-hourly'));
   assert.ok(sliderSrc.includes('aria-label="Hour of day in Asia/Kolkata (IST)"'));
   assert.ok(sliderSrc.includes('no_observation'));
+  assert.ok(keplerSrc.includes('getH3LayerResolutionUpdate'));
+  assert.ok(keplerSrc.includes('layerVisConfigChange'));
   assert.ok(appSrc.includes('indexH3HourlyRows'));
   assert.ok(appSrc.includes('sliceH3HourlyFrame'));
   assert.ok(!appSrc.includes('mapboxApiAccessToken'));
+
+  // SVG H3 layer must paint after catchment rings so H3 tooltips work inside 500m catchments
+  const catchmentIdx = svgSrc.indexOf('{/* 1. Catchment Buffers (32-gons) */}');
+  const h3LayerIdx = svgSrc.indexOf('data-layer="svg-h3-layer"');
+  assert.ok(catchmentIdx > 0 && h3LayerIdx > catchmentIdx, 'SVG H3 layer must render after catchment fills');
+  assert.ok(svgSrc.includes('data-legend-item="h3-cells"'), 'SVG legend must include H3 cell swatch');
 });

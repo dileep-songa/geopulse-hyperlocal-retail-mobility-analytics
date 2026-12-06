@@ -5,6 +5,7 @@ import {
   addDataToMap,
   replaceDataInMap,
   layerConfigChange,
+  layerVisConfigChange,
   loadMapStyleErr,
   wrapTo,
 } from '@kepler.gl/actions';
@@ -19,6 +20,7 @@ import {
   buildKeplerDatasetEntries,
   buildKeplerMapConfig,
   getLayerVisibilityUpdates,
+  getH3LayerResolutionUpdate,
   computeResponsiveMapSize,
   getBasemapDisplayStatus,
 } from '../utils/mapHelpers.js';
@@ -244,7 +246,7 @@ export default function KeplerGlMap({
     };
   }, [keplerDatasets, cannibalizationData, selectedStore, dispatch, layerVisibility, h3Enabled, h3Slice]);
 
-  // Synchronize FilterBar layer checkboxes with actual Kepler.gl Redux layer visibility
+  // Synchronize FilterBar layer checkboxes and H3 resolution elevationScale with Kepler.gl Redux
   useEffect(() => {
     if (!initializedRef.current || !visLayers) return;
 
@@ -252,7 +254,19 @@ export default function KeplerGlMap({
     for (const { layer, isVisible } of updates) {
       dispatch(wrapTo(GEOPULSE_MAP_ID, layerConfigChange(layer, { isVisible })));
     }
-  }, [visLayers, layerVisibility, dispatch]);
+
+    if (h3Enabled && h3Slice?.summary?.resolution) {
+      const resUpdate = getH3LayerResolutionUpdate(visLayers, h3Slice.summary.resolution);
+      if (resUpdate) {
+        dispatch(
+          wrapTo(
+            GEOPULSE_MAP_ID,
+            layerVisConfigChange(resUpdate.layer, resUpdate.visConfigChange)
+          )
+        );
+      }
+    }
+  }, [visLayers, layerVisibility, h3Enabled, h3Slice?.summary?.resolution, dispatch]);
 
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden relative shadow-2xl flex flex-col">
