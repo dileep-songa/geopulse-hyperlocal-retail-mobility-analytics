@@ -125,3 +125,37 @@ class HealthResponse(BaseModel):
     snowflake_connected: bool = False
     detail: Optional[str] = None
     timestamp: datetime
+
+
+class H3HourlyRowSchema(BaseModel):
+    h3_resolution: int
+    hex_id: str
+    local_date: str
+    hour_of_day: int
+    utc_hour_bucket: str
+    ist_hour_bucket: str
+    total_pings: int
+    distinct_devices: int
+    stationary_dwell_pings: int
+    pedestrian_pings: int
+    vehicular_pings: int
+    non_vehicular_share: Optional[float] = None
+    stationary_dwell_ratio: Optional[float] = None
+    observed_overlapping_store_count_in_hour: int
+    observed_intersecting_store_ids_in_hour: str = ""
+    observed_catchment_status_in_hour: str
+    observed_overlapping_store_count_in_local_date: int
+    observed_intersecting_store_ids_in_local_date: str = ""
+    observed_catchment_status_in_local_date: str
+
+
+class H3HourlyResponse(BaseModel):
+    data_provenance: str = "geopulse_synthetic_v1"
+    source_layer: str
+    timezone: str = "Asia/Kolkata"
+    total_rows: int
+    observed_rows: int
+    empty_observation_rows: int
+    available_resolutions: List[int]
+    available_dates: List[str]
+    rows: List[H3HourlyRowSchema]

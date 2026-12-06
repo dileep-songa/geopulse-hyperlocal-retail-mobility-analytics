@@ -1,12 +1,18 @@
 """API route handlers for GeoPulse Hyper-Local Mobility Analytics."""
 
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from backend.app.data_access import DataAccessError, DataAccessLayer, get_data_access_layer
+from backend.app.data_access import (
+    DataAccessError,
+    DataAccessLayer,
+    TableNotFoundError,
+    get_data_access_layer,
+)
 from backend.app.schemas import (
     CannibalizationKPISchema,
     CrossCatchmentTransitionSchema,
+    H3HourlyResponse,
     HourlyStoreActivitySchema,
     PairwiseOverlapSchema,
     StoreCannibalizationSchema,
@@ -110,6 +116,45 @@ def get_hourly_activity(
             calendar_date=calendar_date,
             time_of_day=time_of_day,
         )
+    except DataAccessError as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.get(
+    "/analytics/h3-hourly",
+    response_model=H3HourlyResponse,
+    summary="Get Week 4 H3 spatial-temporal hourly activity",
+)
+def get_h3_hourly_activity(
+    h3_resolution: Annotated[
+        Optional[int], Query(description="Optional H3 resolution filter (9 or 10)")
+    ] = None,
+    local_date: Annotated[
+        Optional[str], Query(description="Optional IST local date filter (YYYY-MM-DD)")
+    ] = None,
+    hour_of_day: Annotated[
+        Optional[int], Query(ge=0, le=23, description="Optional IST hour filter (0-23)")
+    ] = None,
+    observed_only: Annotated[
+        bool, Query(description="Return only observed hours (total_pings > 0)")
+    ] = False,
+    dal: DataAccessLayer = Depends(get_data_access_layer),
+):
+    """Retrieve Week 4 Uber H3 hourly activity aggregates at resolutions 9 and 10."""
+    if h3_resolution is not None and h3_resolution not in (9, 10):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="h3_resolution must be 9 or 10.",
+        )
+    try:
+        return dal.get_h3_hourly_activity(
+            h3_resolution=h3_resolution,
+            local_date=local_date,
+            hour_of_day=hour_of_day,
+            observed_only=observed_only,
+        )
+    except TableNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except DataAccessError as e:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 

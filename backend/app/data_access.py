@@ -7,6 +7,7 @@ Snowflake credentials remain strictly server-side.
 
 from abc import ABC, abstractmethod
 import csv
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
@@ -18,6 +19,8 @@ from backend.app.config import settings
 from backend.app.schemas import (
     CannibalizationKPISchema,
     CrossCatchmentTransitionSchema,
+    H3HourlyResponse,
+    H3HourlyRowSchema,
     HourlyStoreActivitySchema,
     PairwiseOverlapSchema,
     StoreCannibalizationSchema,
@@ -146,6 +149,17 @@ class DataAccessLayer(ABC):
     @abstractmethod
     def get_kepler_datasets(self, store_id: Optional[str] = None) -> Dict[str, Any]:
         """Fetch Kepler.gl formatted GeoJSON feature layers."""
+        pass
+
+    @abstractmethod
+    def get_h3_hourly_activity(
+        self,
+        h3_resolution: Optional[int] = None,
+        local_date: Optional[str] = None,
+        hour_of_day: Optional[int] = None,
+        observed_only: bool = False,
+    ) -> H3HourlyResponse:
+        """Fetch Week 4 H3 spatial-temporal hourly aggregates (resolutions 9 and 10)."""
         pass
 
     @staticmethod
@@ -359,6 +373,7 @@ class MockDataAccessLayer(DataAccessLayer):
 
     def __init__(self, repo_root: Optional[Path] = None):
         self.repo_root = repo_root or Path(__file__).resolve().parents[2]
+        self._h3_hourly_cache: Optional[tuple[str, List[H3HourlyRowSchema]]] = None
         self._load_reference_data()
 
     def _load_reference_data(self):
@@ -762,6 +777,174 @@ class MockDataAccessLayer(DataAccessLayer):
             store_feature_prefix="pt",
             catchment_feature_prefix="poly",
             polygon_overrides=polygon_overrides or None,
+        )
+
+    @staticmethod
+    def _parse_optional_float(raw: Any) -> Optional[float]:
+        if raw is None or raw == "":
+            return None
+        return float(raw)
+
+    @staticmethod
+    def _ist_hour_buckets(local_date: str, hour_of_day: int) -> tuple[str, str]:
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
+        base = datetime.strptime(local_date, "%Y-%m-%d")
+        ist_dt = datetime(base.year, base.month, base.day, hour_of_day, 0, 0, tzinfo=ist_tz)
+        utc_dt = ist_dt.astimezone(timezone.utc)
+        return utc_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), ist_dt.isoformat()
+
+    def _load_h3_hourly_rows(self) -> tuple[str, List[H3HourlyRowSchema]]:
+        if self._h3_hourly_cache is not None:
+            return self._h3_hourly_cache
+
+        spark_dir = self.repo_root / "data" / "processed" / "week4_h3_spark" / "h3_hourly_activity"
+        spark_csvs = sorted(spark_dir.glob("part-*.csv")) if spark_dir.is_dir() else []
+        phase1a_csv = self.repo_root / "data" / "processed" / "week4_h3_activity" / "h3_hourly_activity.csv"
+
+        rows: List[H3HourlyRowSchema] = []
+        source_layer = ""
+
+        csv_sources: List[Path] = []
+        if spark_csvs:
+            csv_sources = spark_csvs
+            source_layer = "week4_h3_spark_csv"
+        elif phase1a_csv.is_file():
+            csv_sources = [phase1a_csv]
+            source_layer = "week4_h3_phase1a_csv"
+
+        if csv_sources:
+            for path in csv_sources:
+                with open(path, "r", encoding="utf-8", newline="") as handle:
+                    for r in csv.DictReader(handle):
+                        rows.append(
+                            H3HourlyRowSchema(
+                                h3_resolution=int(r["h3_resolution"]),
+                                hex_id=str(r["hex_id"]),
+                                local_date=str(r["local_date"]),
+                                hour_of_day=int(r["hour_of_day"]),
+                                utc_hour_bucket=str(r["utc_hour_bucket"]),
+                                ist_hour_bucket=str(r["ist_hour_bucket"]),
+                                total_pings=int(r["total_pings"]),
+                                distinct_devices=int(r["distinct_devices"]),
+                                stationary_dwell_pings=int(r["stationary_dwell_pings"]),
+                                pedestrian_pings=int(r["pedestrian_pings"]),
+                                vehicular_pings=int(r["vehicular_pings"]),
+                                non_vehicular_share=self._parse_optional_float(r.get("non_vehicular_share")),
+                                stationary_dwell_ratio=self._parse_optional_float(r.get("stationary_dwell_ratio")),
+                                observed_overlapping_store_count_in_hour=int(r["observed_overlapping_store_count_in_hour"]),
+                                observed_intersecting_store_ids_in_hour=str(r.get("observed_intersecting_store_ids_in_hour") or ""),
+                                observed_catchment_status_in_hour=str(r["observed_catchment_status_in_hour"]),
+                                observed_overlapping_store_count_in_local_date=int(r["observed_overlapping_store_count_in_local_date"]),
+                                observed_intersecting_store_ids_in_local_date=str(r.get("observed_intersecting_store_ids_in_local_date") or ""),
+                                observed_catchment_status_in_local_date=str(r["observed_catchment_status_in_local_date"]),
+                            )
+                        )
+            self._h3_hourly_cache = (source_layer, rows)
+            return self._h3_hourly_cache
+
+        bundle_path = Path(__file__).resolve().parent / "data" / "h3_hourly_canonical_10k.json"
+        if not bundle_path.is_file():
+            raise DataAccessError(f"Canonical H3 hourly reference bundle missing: {bundle_path}")
+
+        bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+        cell_dates = bundle["cell_dates"]
+        obs_by_key = {(int(o[0]), int(o[1])): o for o in bundle["observed_hours"]}
+        bucket_cache: Dict[tuple[str, int], tuple[str, str]] = {}
+
+        for idx, cd in enumerate(cell_dates):
+            res_val, hex_id, local_date, date_cnt, date_stores, date_status = cd
+            for hour in range(24):
+                b_key = (local_date, hour)
+                if b_key not in bucket_cache:
+                    bucket_cache[b_key] = self._ist_hour_buckets(local_date, hour)
+                utc_b, ist_b = bucket_cache[b_key]
+                obs = obs_by_key.get((idx, hour))
+                if obs is not None:
+                    rows.append(
+                        H3HourlyRowSchema(
+                            h3_resolution=int(res_val),
+                            hex_id=str(hex_id),
+                            local_date=str(local_date),
+                            hour_of_day=hour,
+                            utc_hour_bucket=utc_b,
+                            ist_hour_bucket=ist_b,
+                            total_pings=int(obs[2]),
+                            distinct_devices=int(obs[3]),
+                            stationary_dwell_pings=int(obs[4]),
+                            pedestrian_pings=int(obs[5]),
+                            vehicular_pings=int(obs[6]),
+                            non_vehicular_share=obs[7],
+                            stationary_dwell_ratio=obs[8],
+                            observed_overlapping_store_count_in_hour=int(obs[9]),
+                            observed_intersecting_store_ids_in_hour=str(obs[10] or ""),
+                            observed_catchment_status_in_hour=str(obs[11]),
+                            observed_overlapping_store_count_in_local_date=int(date_cnt),
+                            observed_intersecting_store_ids_in_local_date=str(date_stores or ""),
+                            observed_catchment_status_in_local_date=str(date_status),
+                        )
+                    )
+                else:
+                    rows.append(
+                        H3HourlyRowSchema(
+                            h3_resolution=int(res_val),
+                            hex_id=str(hex_id),
+                            local_date=str(local_date),
+                            hour_of_day=hour,
+                            utc_hour_bucket=utc_b,
+                            ist_hour_bucket=ist_b,
+                            total_pings=0,
+                            distinct_devices=0,
+                            stationary_dwell_pings=0,
+                            pedestrian_pings=0,
+                            vehicular_pings=0,
+                            non_vehicular_share=None,
+                            stationary_dwell_ratio=None,
+                            observed_overlapping_store_count_in_hour=0,
+                            observed_intersecting_store_ids_in_hour="",
+                            observed_catchment_status_in_hour="no_observation",
+                            observed_overlapping_store_count_in_local_date=int(date_cnt),
+                            observed_intersecting_store_ids_in_local_date=str(date_stores or ""),
+                            observed_catchment_status_in_local_date=str(date_status),
+                        )
+                    )
+
+        self._h3_hourly_cache = ("week4_h3_canonical_reference", rows)
+        return self._h3_hourly_cache
+
+    def get_h3_hourly_activity(
+        self,
+        h3_resolution: Optional[int] = None,
+        local_date: Optional[str] = None,
+        hour_of_day: Optional[int] = None,
+        observed_only: bool = False,
+    ) -> H3HourlyResponse:
+        source_layer, all_rows = self._load_h3_hourly_rows()
+        available_resolutions = sorted({r.h3_resolution for r in all_rows})
+        available_dates = sorted({r.local_date for r in all_rows})
+
+        filtered = all_rows
+        if h3_resolution is not None:
+            filtered = [r for r in filtered if r.h3_resolution == h3_resolution]
+        if local_date:
+            filtered = [r for r in filtered if r.local_date == local_date]
+        if hour_of_day is not None:
+            filtered = [r for r in filtered if r.hour_of_day == hour_of_day]
+        if observed_only:
+            filtered = [r for r in filtered if r.total_pings > 0]
+
+        observed_count = sum(1 for r in filtered if r.total_pings > 0)
+        empty_count = len(filtered) - observed_count
+
+        return H3HourlyResponse(
+            data_provenance="geopulse_synthetic_v1",
+            source_layer=source_layer,
+            timezone="Asia/Kolkata",
+            total_rows=len(filtered),
+            observed_rows=observed_count,
+            empty_observation_rows=empty_count,
+            available_resolutions=available_resolutions,
+            available_dates=available_dates,
+            rows=filtered,
         )
 
 
@@ -1328,6 +1511,18 @@ class SnowflakeDataAccessLayer(DataAccessLayer):
             store_id=filter_store_id,
             store_feature_prefix="store",
             catchment_feature_prefix="catchment",
+        )
+
+    def get_h3_hourly_activity(
+        self,
+        h3_resolution: Optional[int] = None,
+        local_date: Optional[str] = None,
+        hour_of_day: Optional[int] = None,
+        observed_only: bool = False,
+    ) -> H3HourlyResponse:
+        raise TableNotFoundError(
+            "Week 4 H3 hourly activity tables are not deployed in Snowflake yet; "
+            "no automated H3-to-Snowflake ingestion is configured."
         )
 
 
