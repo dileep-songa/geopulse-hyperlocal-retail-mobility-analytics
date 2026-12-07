@@ -6,13 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test test/components.test.js test/kepler_integration.test.js test/h3_layer_and_slider.test.js"
   },
   "dependencies": {
     "@kepler.gl/actions": "3.2.6",
     "@kepler.gl/components": "3.2.6",
     "@kepler.gl/processors": "3.2.6",
     "@kepler.gl/reducers": "3.2.6",
+    "h3-js": "3.7.2",
     "kepler.gl": "^3.2.6",
     "lucide-react": "^1.16.0",
     "react": "^18.3.1",

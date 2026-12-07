@@ -212,16 +212,21 @@ Executed `2026-11-25` via `scripts/benchmark_100k.py` ([MID_PROJECT_TECHNICAL_RE
 ## Installation & Execution (Windows)
 
 ### Prerequisites
-- **Python 3.12+** (backend/analytics packages used in repo: `fastapi`, `uvicorn`, `pydantic`, `pydantic-settings`, `duckdb`, `pytest`, `httpx`, `snowflake-connector-python`; `pyspark==3.5.x` + OpenJDK 11 only needed if re-running Sedona spatial jobs)
-- **Node.js 20+ / npm** (for React + Vite frontend)
-- *(Optional for live cloud mode)* Snowflake account access + `dbt-snowflake`
+- **Python 3.12+** — reproducible manifests provided in [requirements-backend.txt](requirements-backend.txt) (FastAPI + Snowflake DAL), [requirements-spatial.txt](requirements-spatial.txt) (PySpark `3.5.9` + Sedona `1.9.1` + H3 `4.5.1`), and [requirements-dev.txt](requirements-dev.txt) (unified offline `pytest` runner combining backend, DuckDB parity, HTTP `TestClient`, and spatial/H3 suites)
+- **Node.js 20+ / npm** (for React + Vite frontend; `h3-js@3.7.2` declared directly in [frontend/package.json](frontend/package.json))
+- *(Optional for live cloud mode)* Snowflake account access + `dbt-snowflake` in a separate dbt environment
+- *(Optional for containerized scheduling)* Docker Desktop + `>= 4.00 GiB` free Linux/WSL2 RAM headroom
 
-### 1. Environment Configuration
-Copy [.env.example](.env.example) to `.env` in the repository root. By default, `DATA_SOURCE_MODE=mock` runs completely offline without cloud credentials:
+### 1. Python & Environment Configuration
+Create a Python 3.12 virtual environment for backend/testing and copy [.env.example](.env.example) to `.env`. By default, `DATA_SOURCE_MODE=mock` runs completely offline without cloud credentials:
 
 ```powershell
+python -m venv .venv-unified
+.\.venv-unified\Scripts\python.exe -m pip install -r requirements-dev.txt
 Copy-Item .env.example .env
 ```
+
+*(For lightweight backend serving only without Spark/DuckDB test tools, install `-r requirements-backend.txt` instead.)*
 
 To connect to live Snowflake instead, set `DATA_SOURCE_MODE=snowflake` along with `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_AUTHENTICATOR`, `SNOWFLAKE_ROLE`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE`, and `SNOWFLAKE_SCHEMA` inside `.env`.
 
@@ -234,7 +239,7 @@ npm.cmd --prefix frontend install
 ### 3. Start Backend API (`127.0.0.1:8000`)
 
 ```powershell
-uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
+.\.venv-unified\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 - OpenAPI Docs: `http://127.0.0.1:8000/docs`
@@ -250,22 +255,30 @@ npm.cmd --prefix frontend run dev
 
 Open **`http://localhost:3000/`** in your browser. Note that if the backend is unreachable or Snowflake authentication fails, the dashboard displays an honest error state instead of silently masquerading mock fixtures as live data.
 
+### 5. Optional Containerized Airflow Stack (Not Executed Live Offline)
+
+To prepare the Week 4 Airflow Compose stack ([airflow/docker-compose.yml](airflow/docker-compose.yml)), copy the two zero-secret templates to their gitignored targets before starting Docker:
+
+```powershell
+Copy-Item .env.airflow.example .env.airflow
+Copy-Item airflow/profiles/profiles.yml.example airflow/profiles/profiles.yml
+docker compose -f airflow/docker-compose.yml up --build
+```
+
 *(For Snowflake DDL setup and dbt deployment steps, see [docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md](docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md).)*
 
 ---
 
 ## Testing and Validation
 
-All verification commands below were executed on Windows after final edits:
+### 1. Unified Offline Python Suite (`271` passed, `2` Spark JVM skipped; `273` total collected)
 
-### 1. Python Unit, API & DuckDB SQL Reconciliation Tests (`271` unique offline passes; `2` Spark JVM skipped; `273` total Python tests)
-
-*(Set `DATA_SOURCE_MODE=mock` in PowerShell so `test_health_endpoint` asserts offline mock mode cleanly even if `.env` targets Snowflake. `test_airflow_dag_integrity.py` runs under both `pytest` and `.venv` `unittest`, so its `4` tests are counted only once in the unique offline total below.)*
+*(Set `DATA_SOURCE_MODE=mock` in PowerShell so `test_health_endpoint` asserts offline mock mode cleanly even if `.env` targets Snowflake.)*
 
 ```powershell
 $env:DATA_SOURCE_MODE = 'mock'
-python -m pytest tests/ --ignore=tests/test_h3_aggregation.py --ignore=tests/test_h3_spark_aggregation.py
-.\.venv\Scripts\python.exe -m unittest tests/test_airflow_dag_integrity.py tests/test_h3_aggregation.py tests/test_h3_spark_aggregation.py -v
+.\.venv-unified\Scripts\python.exe -m pip check
+.\.venv-unified\Scripts\python.exe -m pytest tests/ -v
 ```
 
 | Test Suite | Passed | Scope |
@@ -275,33 +288,33 @@ python -m pytest tests/ --ignore=tests/test_h3_aggregation.py --ignore=tests/tes
 | `tests/test_data_quality.py` | 36 | CSV contract enforcement, duplicate/boundary/velocity checks |
 | `tests/test_spatial_analysis.py` | 58 | Planar UTM projection, 32-gon buffering, Sedona membership parity |
 | `tests/test_retail_mobility_analytics.py` | 53 | IST dayparts & Week 2 PySpark aggregations |
-| `tests/test_temporal_mobility_analytics.py` | 23 | Polygon clipping, 194 transitions, cannibalization, hourly parity |
-| `tests/test_dbt_offline_reconciliation.py` | 22 | In-memory DuckDB parity for all Snowflake dbt marts & singular invariants |
+| `tests/test_temporal_mobility_analytics.py` | 23 | Polygon clipping, `194` intermediate transition events, cannibalization, hourly parity |
+| `tests/test_dbt_offline_reconciliation.py` | 22 | In-memory DuckDB parity for all Snowflake dbt marts (`12` aggregate transition pairs) & invariants |
 | `tests/test_api.py` | 20 | FastAPI endpoints, Pydantic contracts, OAuth/Snowflake DAL mocking |
 | `tests/test_h3_api.py` | 6 | `/api/analytics/h3-hourly` HTTP `TestClient` serialization/filters/`400`/`404`/`422` & 21,624×19 Phase 1A.1 parity |
-| `tests/test_airflow_dag_integrity.py` | 4 *(shared with pytest)* | Offline AST, Airflow `LocalExecutor` topology, cgroup/meminfo preflight, zero secret literals |
+| `tests/test_airflow_dag_integrity.py` | 4 | Offline AST, Airflow `LocalExecutor` topology, cgroup/meminfo preflight, zero secret literals |
 | `tests/test_h3_aggregation.py` | 9 | H3 res 9/10 grid determinism, 10K canonical reconciliation, `no_observation` vs `unserved` |
-| `tests/test_h3_spark_aggregation.py` | 11 *(+2 skipped)* | PySpark H3 schema/parity/preflight checks (live JVM integration skipped unless `RUN_SPARK_TESTS=1`) |
-| **Unique Offline Python Passes** | **271** | **`251` pytest + `9` H3 ref + `11` H3 Spark (`273` total incl. `2` skipped live Spark tests)** |
+| `tests/test_h3_spark_aggregation.py` | 11 *(+2 skipped; 14 subtests)* | PySpark H3 schema/parity/preflight checks (`TestLiveSparkParityIntegration` skipped unless `RUN_SPARK_TESTS=1`) |
+| **Unified Offline Total** | **271** | **0 failures (`273` collected incl. `2` skipped live Spark tests)** |
+
+- **Live Spark Parity Evidence & Guardrails:** When executed with `RUN_SPARK_TESTS=1` (Java 11 + `tools/shims/windows-hadoop-shim.jar`), `test_spark_10k_canonical_parity_with_phase1a1` **passed** (`21,624` H3 hourly rows + `10,000` ping assignments reconciled against Phase 1A.1). The edge-case test (`test_spark_optional_provenance_empty_input_invalid_and_duplicates`) requires `>= 4.00 GiB` free RAM at session launch (recommended `>= 6.00 GiB` workstation headroom) and remains pending when free host RAM drops below threshold.
 
 ### 2. Frontend Unit, Kepler.gl Integration & Production Build
 
 ```powershell
-node --test frontend/test/components.test.js frontend/test/kepler_integration.test.js frontend/test/h3_layer_and_slider.test.js
+npm.cmd --prefix frontend test
 npm.cmd --prefix frontend run build
 ```
 
-- `frontend/test/components.test.js`: **7/7 passed** (data fixtures, dynamic `IST`/`UTC` observation-window formatting, branding & typography checks)
-- `frontend/test/kepler_integration.test.js`: **13/13 passed** (Kepler.gl v3.2.6 Redux store, 5 GeoJSON ingestion, Carto `dark-matter` & `no_map` fallback, permanent `textLabel` & tooltip config, focus context retention)
-- `frontend/test/h3_layer_and_slider.test.js`: **4/4 passed** (H3 res 9/10 validation via `h3-js@3.7.2`, Kepler.gl 3D `hexagonId` layer via `processRowObject`, empty-hour `no_observation` schema safety, 24h slider & accessibility wiring)
+- `npm.cmd --prefix frontend test`: **24/24 passed** (`components.test.js` `7`, `kepler_integration.test.js` `13`, `h3_layer_and_slider.test.js` `4` via `node --test`)
 - `npm.cmd --prefix frontend run build`: **Exit code `0`** (Vite `v6.4.6` production bundle in `frontend/dist/`)
 
 ### 3. Warehouse & Offline dbt Verification
 
-- **Live Snowflake dbt validation** (`dbt/geopulse_analytics/target/run_results.json`, `2026-11-30T16:10:01Z`): **`104` scoped dbt tests passed** (`0` failures) in `GEOPULSE_DB.ANALYTICS`.
+- **Live Snowflake dbt validation (historical Week 3 evidence)** (`dbt/geopulse_analytics/target/run_results.json`, `2026-11-30T16:10:01Z`): **`104` scoped dbt tests passed** (`0` failures) in `GEOPULSE_DB.ANALYTICS` (pre-Week 4; excludes H3).
 - **Offline dbt parse:**
   ```powershell
-  dbt parse --project-dir dbt/geopulse_analytics
+  dbt parse --project-dir dbt/geopulse_analytics --no-version-check
   ```
 
 ---
@@ -334,11 +347,15 @@ npm.cmd --prefix frontend run build
 
 ```text
 geopulse-hyperlocal-retail-mobility-analytics/
-├── .env.example                            # Environment variable template (no real credentials)
+├── .env.example                            # Backend/Snowflake env template (no real credentials)
+├── .env.airflow.example                    # Airflow Compose container env template (no real credentials)
 ├── .editorconfig                           # Shared formatting rules
 ├── .gitattributes                          # LF line-ending normalization
-├── .gitignore                              # Excludes .env, .venv*, node_modules, dist, data/raw|processed, logs, target
+├── .gitignore                              # Excludes .env, .env.*, .venv*, node_modules, dist, data/raw|processed, logs, target
 ├── README.md                               # Project documentation & Week 4 release overview
+├── requirements-spatial.txt                # Windows PySpark/Sedona/H3 (.venv) dependency manifest
+├── requirements-backend.txt                # FastAPI & Snowflake backend runtime dependencies
+├── requirements-dev.txt                    # Unified offline dev & pytest runner dependencies
 ├── airflow/
 │   ├── Dockerfile                          # airflow:2.11.2-python3.12 + OpenJDK 11 + isolated Spark & dbt venvs
 │   ├── docker-compose.yml                  # postgres:16-alpine + LocalExecutor init/webserver/scheduler
@@ -399,7 +416,7 @@ geopulse-hyperlocal-retail-mobility-analytics/
 ```
 
 ### Development Notes
-- Keep `.env`, `.venv/`, `.venv-backend/`, `frontend/dist/`, and `data/raw/`/`data/processed/` files untracked when preparing commits.
+- Keep `.env`, `.env.airflow`, `airflow/profiles/profiles.yml`, `.venv*/`, `frontend/dist/`, and `data/raw/`/`data/processed/` files untracked when preparing commits.
 - Because `frontend/vite.config.js` aliases `kepler.gl` to `@kepler.gl/components/dist/index.js` and proxies `/api` to port `8000`, run both the backend (`8000`) and Vite (`3000`) during local development.
 
 ---

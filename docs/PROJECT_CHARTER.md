@@ -8,8 +8,12 @@
 | **Domain** | Retail Strategy, Geospatial Engineering, and Urban Mobility Analytics |
 | **Repository** | `https://github.com/dileep-songa/geopulse-hyperlocal-retail-mobility-analytics` |
 | **Author / Lead** | Dileep Songa (Internship Project) |
-| **Project Stage** | **Week 2 complete — data foundation, spatial analytics and dbt ELT delivered. Week 3 not started.** |
+| **Project Stage** | **Weeks 1–4 implemented (offline-verified & Week 3 Snowflake-deployed); live Docker/Airflow & H3-to-Snowflake ingestion not yet executed** |
 | **Target Audience** | Data Engineering Evaluators, Geospatial Architects, Retail Analytics Leads |
+
+> [!NOTE]
+> **Historical Baseline & Current Implementation Note**
+> Sections 4–8 and 10 preserve the original Week 2 charter baseline snapshot for traceability. Current repository state includes completed Week 3 (temporal reference engine, `60,000` spatial states, `194` intermediate event transitions aggregated into `12` store-pair rows, cannibalization marts, FastAPI `mock`/`snowflake` backend, Kepler.gl v3.2.6 React dashboard) and Week 4 (`src/h3_aggregation.py`, `src/h3_spark_aggregation.py`, `/api/analytics/h3-hourly`, 3D `hexagonId` + 24h IST explorer, `airflow/` container & DAG authoring). Live Docker/Airflow runtime, `RUN_SPARK_TESTS=1` JVM H3 tests, browser WebGL verification for Week 4 UI additions, and automated H3-to-Snowflake warehouse ingestion remain unexecuted.
 
 ---
 
@@ -182,7 +186,6 @@ flowchart TD
 | **Phase 0** | Repository Initialization & Architecture | **Complete** | Git setup, `.editorconfig`, `.gitignore`, `docs/PROJECT_CHARTER.md`, `docs/TECHNICAL_OVERVIEW.md` |
 | **Week 1** | Synthetic Telemetry Engine & Snowflake Foundation | **Complete** | 10,000 pings, 500 devices, seed 42, `src/data_generator.py`, `src/data_quality.py`, Snowflake DDL, 65 Python tests |
 | **Week 2** | Spatial Catchment Analytics & Snowflake dbt ELT Marts | **Complete** | Sedona 500m planar buffers, 4,051 memberships, PySpark analytics, 6 dbt models, 4 marts, 65 dbt tests, 163 Python tests (228 total tests passing), 100% Spark-to-Snowflake metric reconciliation |
-| **Week 3** | Interactive Geospatial Visualization & Dashboard | **Not Started** | Kepler.gl / React web application, trajectory playback, catchment overlap exploration |
-| **Week 4** | Advanced Dwell-Time & Isochrone Analytics | **Not Started** | Spatial dwell clustering, street-network walking isochrones |
-| **Week 5** | Airflow Orchestration & Pipeline Automation | **Not Started** | Apache Airflow DAGs, automated data pipelines, SLA monitoring |
-| **Week 6** | End-to-End Hardening, Benchmarking & Final Delivery | **Not Started** | Comprehensive performance benchmarks, final capstone presentation |
+| **Week 3** | Temporal Analytics, Cannibalization Marts & Kepler.gl Dashboard | **Complete** | `10` total dbt marts (`104` historical Snowflake dbt tests passed), `22` DuckDB SQL parity tests, FastAPI `mock`/`snowflake` service, React + Kepler.gl v3.2.6 map UI |
+| **Week 4** | Uber H3 Res 9/10 Engine, 3D Explorer & Airflow Orchestration | **Implemented (Offline-Verified)** | `src/h3_aggregation.py`, `src/h3_spark_aggregation.py` (`4 GiB` RAM guard; `2` JVM tests skipped), `/api/analytics/h3-hourly`, Kepler 3D `hexagonId` + 24h IST slider (`24` UI tests), `airflow/` container scaffold & daily DAG (`4` offline AST/stub tests; Docker runtime & H3 Snowflake loader not yet executed) |
+| **Future Scope** | Live Container Execution, H3 Snowflake Ingestion & OSM Routing | **Not Started** | Docker Compose runtime execution, automated H3 Snowflake landing/dbt models, OpenStreetMap pedestrian walking isochrones |

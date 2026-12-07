@@ -1,0 +1,20 @@
+# GeoPulse Unified Offline Development & Full Test Suite Dependencies
+# Combines backend API, offline DuckDB SQL parity, HTTP TestClient, and spatial/H3 test deps
+# so a clean Python 3.12 developer environment can collect and run all offline Python tests.
+#
+# Justification of additional test/runtime tools:
+#   - pytest: test runner used across tests/ (global: 9.1.1; .venv: 9.2.0)
+#   - httpx: ASGI TestClient backend used in tests/test_h3_api.py (global: 0.28.1)
+#   - duckdb: in-memory SQL parity verification in tests/test_dbt_offline_reconciliation.py (global: 1.5.6)
+#   - psutil: optional Linux/host RAM preflight probe in src/h3_spark_aggregation.py (global: 7.2.2; Airflow: 7.0.0)
+#
+# Note: dbt-core (1.12.7) and dbt-snowflake (1.12.5) are intentionally excluded here and kept in a
+#       separate dbt virtualenv (matching airflow/Dockerfile) to avoid transitive solver conflicts.
+
+-r requirements-backend.txt
+-r requirements-spatial.txt
+
+pytest>=9.1.1,<10.0.0
+httpx==0.28.1
+duckdb==1.5.6
+psutil>=7.0.0,<8.0.0
