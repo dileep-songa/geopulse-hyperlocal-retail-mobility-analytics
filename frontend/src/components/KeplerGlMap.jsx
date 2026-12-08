@@ -372,6 +372,12 @@ export default function KeplerGlMap({
           </div>
         )}
       </div>
+
+      {/* Basemap & Data Attribution Strip */}
+      <div className="bg-slate-950/80 border-t border-slate-800/80 px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+        <span>Basemap: Carto DarkMatter · Map data © OpenStreetMap contributors</span>
+        <span>Interactive H3 &amp; Catchment Telemetry Preview (EPSG:4326)</span>
+      </div>
     </div>
   );
 }

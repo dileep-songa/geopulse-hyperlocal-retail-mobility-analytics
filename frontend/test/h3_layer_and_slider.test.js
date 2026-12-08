@@ -369,17 +369,28 @@ test('4. H3 UI source wiring preserves accessibility, SVG hover order, legend, a
   const keplerSrc = readFileSync(new URL('../src/components/KeplerGlMap.jsx', import.meta.url), 'utf-8');
   const apiSrc = readFileSync(new URL('../src/services/api.js', import.meta.url), 'utf-8');
   const appSrc = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf-8');
+  const cssSrc = readFileSync(new URL('../src/index.css', import.meta.url), 'utf-8');
 
   assert.ok(apiSrc.includes('/analytics/h3-hourly'));
   assert.ok(sliderSrc.includes('aria-label="Hour of day in Asia/Kolkata (IST)"'));
   assert.ok(sliderSrc.includes('no_observation'));
+  assert.ok(sliderSrc.includes("h3Status !== 'ready'"));
+  assert.ok(appSrc.includes("setH3Status('unavailable')"));
   assert.ok(keplerSrc.includes('getH3LayerResolutionUpdate'));
   assert.ok(keplerSrc.includes('layerVisConfigChange'));
+  assert.ok(keplerSrc.includes('Carto DarkMatter') && keplerSrc.includes('OpenStreetMap contributors'));
   assert.ok(appSrc.includes('indexH3HourlyRows'));
   assert.ok(appSrc.includes('sliceH3HourlyFrame'));
   assert.ok(!appSrc.includes('mapboxApiAccessToken'));
 
-  // SVG H3 layer must paint after catchment rings so H3 tooltips work inside 500m catchments
+  // Responsive 24-hour IST tick layout: 6 cols narrow, 12 cols sm (>=640px), 24 cols lg (>=1024px)
+  assert.ok(cssSrc.includes('.grid-cols-6'));
+  assert.ok(cssSrc.includes('.sm\\:grid-cols-12'));
+  assert.ok(cssSrc.includes('.lg\\:grid-cols-\\[repeat\\(24\\,minmax\\(0\\,1fr\\)\\)\\]'));
+
+  // SVG H3 layer must paint after catchment rings, cover Indiranagar bounds, and disclose approximation
+  assert.ok(svgSrc.includes('Indiranagar') && !svgSrc.includes('Koramangala'));
+  assert.ok(svgSrc.includes('minLat: 12.965'));
   const catchmentIdx = svgSrc.indexOf('{/* 1. Catchment Buffers (32-gons) */}');
   const h3LayerIdx = svgSrc.indexOf('data-layer="svg-h3-layer"');
   assert.ok(catchmentIdx > 0 && h3LayerIdx > catchmentIdx, 'SVG H3 layer must render after catchment fills');

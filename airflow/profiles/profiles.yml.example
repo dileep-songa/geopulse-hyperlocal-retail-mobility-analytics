@@ -2,6 +2,16 @@
 # Copy this template to the gitignored local `airflow/profiles/profiles.yml` before
 # starting Docker Compose (`docker compose up`).
 # Mounted read-only into Airflow containers at /opt/geopulse/dbt_profiles/profiles.yml.
+#
+# IMPORTANT ROLE & AUTHENTICATION BOUNDARY:
+#   - `.env.airflow.example` defaults `SNOWFLAKE_ROLE` to `GEOPULSE_READ_ONLY` to avoid
+#     granting write defaults in source control. That read-only role CANNOT execute
+#     `dbt_run` (model creation/replacement requires a dedicated least-privilege dbt
+#     transformation role, never `ACCOUNTADMIN`).
+#   - Unattended Airflow scheduling cannot reuse the FastAPI backend's interactive
+#     `OAUTH_AUTHORIZATION_CODE` flow; configure and validate a supported noninteractive
+#     Snowflake authentication mechanism for the container environment before enabling runs.
+#   - Live container execution against Snowflake has NOT been verified offline.
 
 geopulse_analytics:
   target: prod

@@ -186,7 +186,7 @@ $$\text{LAHS}(s) = \frac{\sum_{h=8}^{21} \mathbb{I}(\text{Ping Volume}(s, h) < 0
 - Fraction of operating hours with ping volume strictly below 50% of the store median volume.
 - **Analytical Assumption**: The 14-hour operating window (08:00–21:59 IST) is an analytical modeling assumption for retail analysis, rather than an empirically validated store schedule.
 
-### 2.4 Cannibalization & Multi-Store Mobility Modeling (Implemented — Week 3)
+### 2.7 Cannibalization & Multi-Store Mobility Modeling (Implemented — Week 3)
 To address the official internship requirement of tracking unique `DeviceID`s over time, determining which devices visit multiple store locations, and computing the network and store-level cannibalization percentages, GeoPulse provides production dbt models and an independent Python reference engine:
 
 #### 1. Network Cannibalization Summary (`fct_network_cannibalization_summary`)
@@ -211,7 +211,7 @@ $$\text{exclusive\_device\_percentage} = 100 \times \frac{\text{exclusive\_devic
   - `STORE_D`: 105 total devices, 41 exclusive ($39.05\%$), 64 multi-store ($60.95\%$), 41 single-store exclusive, 40 visit 2 stores, 23 visit 3 stores, 1 visits 4 stores.
 - Invariant tests: `assert_fct_store_cannibalization_invariants.sql` verifies device partitions, percentage bounds, and cross-metric integrity.
 
-### 2.5 Secure FastAPI Analytics Backend & Data Access Layer (Implemented — Week 3)
+### 2.8 Secure FastAPI Analytics Backend & Data Access Layer (Implemented — Week 3)
 To bridge Snowflake analytical marts with the interactive web frontend securely without exposing database credentials to the client browser, GeoPulse implements a high-performance Python FastAPI service (`backend/app/`):
 - **Controlled Data Access Layer (`backend/app/data_access.py`)**: Abstract base class `DataAccessLayer` defines the contract for stores, KPIs, cannibalization, overlap matrices, cross-catchment transitions, hourly activity, and Kepler GeoJSON datasets.
   - `MockDataAccessLayer`: Offline provider serving verified canonical Week 3 metrics alongside store coordinates and hourly CSV fixtures from `data/`.
@@ -229,17 +229,17 @@ To bridge Snowflake analytical marts with the interactive web frontend securely 
   - `GET /api/kepler/datasets`: Kepler.gl compatible GeoJSON and table datasets.
   - `GET /api/kepler/config`: Preconfigured Kepler.gl visual layer configuration.
 
-### 2.6 Authentic Kepler.gl Geospatial Map UI (Implemented — Week 3)
+### 2.9 Authentic Kepler.gl Geospatial Map UI (Implemented — Weeks 3–4)
 A modern, responsive React 18 and Redux application (`frontend/`) visualizes hyper-local mobility dynamics, 500m catchments, spatial overlap, and directed transitions using authentic Kepler.gl:
 - **Official Kepler.gl Component (`frontend/src/components/KeplerGlMap.jsx`)**:
   - Genuine Kepler.gl component (`KeplerGl` via `@kepler.gl/components@3.2.6`) mounted inside Redux.
   - Redux store (`frontend/src/store.js`) configured with official `keplerGlReducer` (`@kepler.gl/reducers`) and `enhanceReduxMiddleware`.
   - Dispatches `wrapTo('geopulse_map', addDataToMap(...))` on mount (and `replaceDataInMap(...)` on filter changes) with 5 structured GeoJSON FeatureCollections (`candidate_stores`, `store_catchments`, `overlap_lens`, `directed_transitions`, and `mobility_observations`).
-  - Renders hardware-accelerated WebGL / deck.gl geospatial layers over a token-free **Carto DarkMatter** basemap (`no_map` offline fallback) centered over Indiranagar, Bengaluru ($12.979^\circ\text{N}, 77.640^\circ\text{E}$, zoom `13.4`), with permanent `PointLayer` store labels (`STORE_A`–`STORE_D` and store names) and curated hover tooltips.
+  - Renders hardware-accelerated WebGL / deck.gl geospatial layers over a token-free **Carto DarkMatter** basemap (`no_map` offline fallback) with `© CARTO` / `© OpenStreetMap contributors` attribution centered over Indiranagar, Bengaluru ($12.979^\circ\text{N}, 77.640^\circ\text{E}$, zoom `13.4`), with permanent `PointLayer` store labels (`STORE_A`–`STORE_D` and store names) and curated hover tooltips.
 - **Dual-Mode Container (`frontend/src/components/KeplerMap.jsx`)**:
-  - Live mode switcher allowing immediate toggle between the official Kepler.gl WebGL canvas and a deterministic planar vector topology map (`CustomSvgMap.jsx`).
+  - Live mode switcher allowing immediate toggle between the official Kepler.gl WebGL canvas and a deterministic planar vector topology fallback (`CustomSvgMap.jsx`).
 - **Deterministic SVG Vector Topology Fallback (`frontend/src/components/CustomSvgMap.jsx`)**:
-  - Mathematical planar coordinate projection for Indiranagar, Bengaluru ($12.970\text{--}12.992^\circ\text{N}$, $77.625\text{--}77.655^\circ\text{E}$) for headless or non-GPU environments.
+  - Visualization approximation viewport covering Indiranagar, Bengaluru ($12.965\text{--}12.992^\circ\text{N}$, $77.625\text{--}77.655^\circ\text{E}$) for headless or non-GPU environments (authoritative metric geometry remains in the backend/PySpark/dbt EPSG:32643 pipeline).
   - 4 candidate stores rendered with distinct color-coded pins, non-overlapping permanent pill labels (`STORE_B` positioned below pin opposite `STORE_D`), pulse halos, and structured hover tooltips (visitor count and catchment radius where available).
   - 500-metre regular 32-gon catchment buffers rendered with semi-transparent fills and crisp borders.
   - All 3 intersecting physical overlap lenses rendered (`STORE_A–B`: $29,518.22\text{ m}^2$, `STORE_B–D`: $23,003.02\text{ m}^2$, `STORE_B–C`: $16,111.54\text{ m}^2$).
@@ -254,19 +254,19 @@ A modern, responsive React 18 and Redux application (`frontend/`) visualizes hyp
 #### Exclusion of Conversion Readiness Score (CRS)
 The unapproved composite metric "Conversion Readiness Score" (CRS) is **permanently excluded** from all models and documentation. Without transactional point-of-sale data, asserting commercial purchase intent from synthetic GPS telemetry is scientifically indefensible.
 
-### 2.7 In-Memory DuckDB Offline SQL Reconciliation Engine
+### 2.10 In-Memory DuckDB Offline SQL Reconciliation Engine
 To enable robust continuous integration without requiring remote Snowflake cloud credentials or incurring credit consumption, GeoPulse features an offline SQL reconciliation suite (`tests/test_dbt_offline_reconciliation.py`):
 - Executes the exact Snowflake-dialect SQL logic of all staging, intermediate, and mart models inside an in-memory DuckDB database against canonical CSV inputs.
 - Validates 22 distinct regression assertions covering row counts, 60,000 spatial states, 194 directed transitions, metric parity, cannibalization partition invariants, zero-denominator NULL handling, zero-median PHI safety, and singular test failure behavior.
 
-### 2.8 Week 4 Uber H3 Engine, 3D Explorer & Containerized Airflow Orchestration
+### 2.11 Week 4 Uber H3 Engine, 3D Explorer & Containerized Airflow Orchestration
 GeoPulse Week 4 extends catchment-buffer analytics onto uniform hexagonal spatial grids and containerized scheduling:
 - **Phase 1A.1 H3 Reference Engine (`src/h3_aggregation.py`):** Maps valid WGS 84 GPS pings onto Uber H3 cells at resolutions **9 (`~174 m`)** and **10 (`~66 m`)** over dense `24`-hour `Asia/Kolkata` grids (`21,624` canonical rows across `901` cell-dates: `4,117` observed and `17,507` `no_observation` windows with `None`/`NULL` movement ratios distinct from `unserved`).
 - **Phase 1B PySpark H3 Pipeline (`src/h3_spark_aggregation.py`):** Hybrid PySpark + scalar H3 UDF engine protected by a mandatory `4 GiB` available RAM preflight guard, Java 11 pinning, and `windows-hadoop-shim.jar`. (`11` offline safeguard/parity tests + `14` column-mutation subtests pass in `.venv`; `2` live JVM integration tests under `TestLiveSparkParityIntegration` remain skipped without `RUN_SPARK_TESTS=1`.)
-- **Interactive 3D H3 & 24-Hour IST Explorer (`frontend/src/components/H3TimeControls.jsx`, `KeplerGlMap.jsx`, `CustomSvgMap.jsx`):** Adds Kepler.gl native 3D `hexagonId` extrusions (`h3_3d_layer`, `elevationScale` synced across Res 9/10), keyboard-accessible `00:00–23:00 IST` timeline slider with Play/Pause/Reset and `no_observation` banners, plus synchronized `h3-js@3.7.2` SVG polygon tooltips rendered above catchment fills. *(Verified via Vite build and Redux/module tests; live browser WebGL rendering after Week 4 additions remains unexecuted.)*
-- **Phase 2A/2B Containerized Airflow Stack (`airflow/`):** Defines `apache/airflow:2.11.2-python3.12` + `postgres:16-alpine` (`LocalExecutor`) with OpenJDK 11 and isolated Spark and dbt virtualenvs. Daily DAG `geopulse_daily_pipeline` (`0 2 * * *` IST) enforces `/proc/meminfo` + cgroup v1/v2 `>= 4 GiB` checks, date-partitioned non-overwriting Spark CSV output (`run_date={{ ds }}`), and `dbt debug -> dbt run -> dbt test` against existing Week 1–3 Snowflake tables (`4` offline AST/stub tests pass; container stack not booted live).
+- **Interactive 3D H3 & 24-Hour IST Explorer (`frontend/src/components/H3TimeControls.jsx`, `KeplerGlMap.jsx`, `CustomSvgMap.jsx`):** Adds Kepler.gl native 3D `hexagonId` extrusions (`h3_3d_layer`, `elevationScale` synced across Res 9/10), keyboard-accessible `00:00–23:00 IST` timeline slider with Play/Pause/Reset and `no_observation` banners, plus synchronized `h3-js@3.7.2` SVG polygon tooltips rendered above catchment fills.
+- **Phase 2A/2B Containerized Airflow Stack (`airflow/`):** Defines `apache/airflow:2.11.2-python3.12` + `postgres:16-alpine` (`LocalExecutor`) with OpenJDK 11 and isolated Spark and dbt (`dbt-core==1.12.7`, `dbt-snowflake==1.12.5`) virtualenvs. Daily DAG `geopulse_daily_pipeline` (`0 2 * * *` IST) enforces `/proc/meminfo` + cgroup v1/v2 `>= 4 GiB` checks, date-partitioned non-overwriting Spark CSV output (`run_date={{ ds }}`), and `dbt debug -> dbt run -> dbt test` against existing Week 1–3 Snowflake tables (`4` offline AST/stub tests pass; live container run not executed; `.env.airflow.example` defaults `GEOPULSE_READ_ONLY`, so unattended `dbt run` requires a validated noninteractive auth method and dedicated least-privilege transformation role rather than interactive OAuth or `ACCOUNTADMIN`).
 
-### 2.9 Planned Future Extensions (Not Started)
+### 2.12 Planned Future Extensions (Not Started)
 The following components represent future research and engineering extensions:
 - **Automated H3-to-Snowflake Ingestion & dbt H3 Marts:** Stage/COPY INTO loader and Snowflake dbt models bridging local PySpark H3 output into `GEOPULSE_DB.ANALYTICS`.
 - **Street-Network Routing & Isochrones:** OpenStreetMap (OSM) pedestrian street-network routing via OSRM/NetworkX to replace planar Euclidean buffers with walking-time isochrones.
@@ -419,7 +419,7 @@ erDiagram
 | **Offline SQL Reconciliation (Week 3)** | In-memory DuckDB test harness verifying Snowflake SQL models against Python engine | **Implemented** | In `tests/test_dbt_offline_reconciliation.py`, 22 tests passing (100% numerical parity). |
 | **Cannibalization Analytics (Week 3)** | Multi-store tracking, 38.29% cannibalization percentage, network & store-level marts | **Implemented** | Official Requirement 1. Implemented in dbt + Python reference with invariant tests. |
 | **FastAPI Analytics Backend (Weeks 3–4)** | High-performance Python API service with Mock & Snowflake data access layers + `/api/analytics/h3-hourly` | **Implemented** | In `backend/app/`, `20` API/OAuth tests (`test_api.py`) + `6` HTTP/parity tests (`test_h3_api.py`). Live Snowflake H3 returns `404` pending H3 warehouse tables. |
-| **Authentic Kepler.gl 3D Map UI (Weeks 3–4)** | Official Kepler.gl (`3.2.6`) component in Redux, `hexagonId` 3D layer, 24h IST slider, SVG `h3-js` fallback | **Implemented (Offline-Verified)** | In `frontend/`, `24` unit & integration tests passing + Vite build clean. Live WebGL/browser visual QA for Week 4 additions pending. |
+| **Authentic Kepler.gl 3D Map UI (Weeks 3–4)** | Official Kepler.gl (`3.2.6`) component in Redux, `hexagonId` 3D layer, 24h IST slider, SVG `h3-js` fallback | **Implemented (Offline-Verified)** | In `frontend/`, `25` unit, CSS-audit & integration tests passing + Vite build clean. Live browser WebGL visual QA pending enabled Chrome remote debugging. |
 | **Week 4 H3 Reference & PySpark Engines** | Uber H3 Res 9/10 grid aggregation (`src/h3_aggregation.py`, `src/h3_spark_aggregation.py`) with `4 GiB` RAM guard | **Implemented (Offline-Verified)** | `9` reference + `11` offline Spark/UDF tests passing; `2` live JVM tests (`TestLiveSparkParityIntegration`) skipped unless `RUN_SPARK_TESTS=1`. |
 | **Airflow Container & Daily DAG (Week 4)** | Dual-venv Airflow `2.11.2` + Postgres `16-alpine` container scaffold (`airflow/`) & `geopulse_daily_pipeline` | **Authored (Offline-Verified)** | `4` AST/stub tests pass (`test_airflow_dag_integrity.py`); live Docker image build & scheduled execution not yet run. |
 | **Dependency Manifests (P1 Hygiene)** | Tracked `requirements-spatial.txt`, `requirements-backend.txt`, `requirements-dev.txt`, `frontend/package.json` (`h3-js` + `test`) | **Implemented** | Covers split spatial, backend, and offline test environments without altering existing `.venv*`. |
@@ -433,5 +433,5 @@ erDiagram
 
 - **Zero Hardcoded Secrets**: All cloud infrastructure endpoints and authentication credentials reside strictly outside version control in environment variables (`SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_PASSWORD`, etc.), local profile configurations (`~/.dbt/profiles.yml`), and tracked zero-secret templates (`.env.example`, `airflow/profiles/profiles.yml.example`), protected by root and project `.gitignore` rules (including `.venv*/`).
 - **Data Quality Gates**: Every transformation pipeline incorporates assertions verifying geometry validity (`ST_ISVALID`), non-null spatial coordinates, composite key uniqueness, `no_observation` vs. `unserved` separation, and contract invariants.
-- **Deterministic Testing (Deduplicated Counts)**: Automated offline checks comprise **`271` unique passing Python tests** (`251` pytest under `DATA_SOURCE_MODE=mock` ignoring H3 modules + `9` H3 reference + `11` offline PySpark H3 tests, with `4` Airflow tests deduplicated across both runners; `2` live Spark JVM tests skipped unless `RUN_SPARK_TESTS=1`), **`24` frontend Node tests** (`7` component + `13` Kepler integration + `4` H3 3D/slider) plus a clean Vite production build, and **`104` historical live Snowflake dbt tests** recorded in `dbt/geopulse_analytics/target/run_results.json` (`2026-11-30T16:10:01Z`, excluding unimplemented H3 warehouse models).
+- **Deterministic Testing (Deduplicated Counts)**: Automated offline checks comprise **`271` unique passing Python tests** (`251` pytest under `DATA_SOURCE_MODE=mock` ignoring H3 modules + `9` H3 reference + `11` offline PySpark H3 tests, with `4` Airflow tests deduplicated across both runners; `2` live Spark JVM tests skipped unless `RUN_SPARK_TESTS=1`), **`25` frontend Node tests** (`8` component/CSS-audit + `13` Kepler integration + `4` H3 3D/slider) plus a clean Vite production build, and **`104` historical live Snowflake dbt tests** recorded in `dbt/geopulse_analytics/target/run_results.json` (`2026-11-30T16:10:01Z`, excluding unimplemented H3 warehouse models).
 - **Governance & Privacy**: The platform operates entirely on synthetic data (`geopulse_synthetic_v1`), eliminating personal data collection by design while demonstrating end-to-end data engineering practices.

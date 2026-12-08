@@ -312,6 +312,9 @@ export default function App() {
             <p className="text-slate-300 leading-relaxed">
               Candidate stores and pings are synthetic constructs (geopulse_synthetic_v1).
             </p>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Basemap tiles © CARTO · Map data © OpenStreetMap contributors.
+            </p>
           </div>
 
           <div className="space-y-1 lg:text-right">

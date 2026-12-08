@@ -20,15 +20,16 @@ function pickH3Color(totalPings, maxPings) {
   return H3_SEQ_COLORS[idx];
 }
 
-// Study area geodetic bounding box (Bangalore Indiranagar / Koramangala retail corridor)
+// Study area geodetic bounding box (Bengaluru Indiranagar corridor; encloses canonical bounds & all four 500 m catchments)
 const BBOX = {
   minLon: 77.625,
   maxLon: 77.655,
-  minLat: 12.970,
+  minLat: 12.965,
   maxLat: 12.992,
 };
 
-// Compute 32-gon vertices approximating 500m radius buffer
+// Compute 32-gon vertices approximating 500m radius buffer for SVG preview only
+// (Authoritative metric geometry lives in the backend/PySpark/dbt EPSG:32643 pipeline)
 function compute32GonVertices(centerLon, centerLat, radiusMeters = 500) {
   const points = [];
   const numSides = 32;
@@ -136,10 +137,10 @@ export default function KeplerMap({
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-white text-sm flex items-center gap-1.5">
             <Compass className="w-4 h-4 text-blue-400" />
-            Kepler.gl Catchment & Mobility Topology View
+            SVG Vector Topology Fallback (Visualization Approximation)
           </span>
           <span className="text-xs bg-slate-800 border border-slate-700 px-2 py-0.5 rounded text-slate-300 font-medium">
-            EPSG:4326 / EPSG:32643 Planar Projection
+            EPSG:4326 Visualization Approximation
           </span>
         </div>
 
@@ -302,7 +303,7 @@ export default function KeplerMap({
               // Curvature offset for directional differentiation
               const dx = x2 - x1;
               const dy = y2 - y1;
-              const dist = Math.sqrt(dx * dx + dy * dy);
+              const dist = Math.sqrt(dx * dx + dy * dy) || 1;
               const offset = 22 * (idx % 2 === 0 ? 1 : -1);
               const mx = (x1 + x2) / 2 - (dy / dist) * offset;
               const my = (y1 + y2) / 2 + (dx / dist) * offset;
@@ -730,6 +731,9 @@ export default function KeplerMap({
               <span>H3 Hourly Cells (Res {h3Slice.summary?.resolution || 9})</span>
             </div>
           )}
+          <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
+            SVG visualization approximation only; backend/dbt compute authoritative metric geometry.
+          </div>
         </div>
       </div>
     </div>

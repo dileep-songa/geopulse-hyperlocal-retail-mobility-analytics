@@ -144,4 +144,77 @@ test('Verify dashboard removes Week 3 Milestone and preserves branding, provenan
   assert.ok(cssSrc.includes('.font-sans'));
   assert.ok(cssSrc.includes('.tabular-nums'));
   assert.ok(cssSrc.includes('.bg-slate-900\\/95'));
+  assert.ok(appSrc.includes('© CARTO') && appSrc.includes('© OpenStreetMap contributors'));
+});
+
+test('Audit all JSX/HTML utility class references against index.css definitions', () => {
+  const cssSrc = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const definedClasses = new Set();
+  for (const headerMatch of cssSrc.matchAll(/([^{};]+)\{/g)) {
+    const selectors = headerMatch[1].split(/(?<!\\),/);
+    for (const sel of selectors) {
+      for (const clsMatch of sel.matchAll(/\.((?:[A-Za-z0-9_-]|\\.)+)/g)) {
+        definedClasses.add(clsMatch[1].replace(/\\(.)/g, '$1'));
+      }
+    }
+  }
+
+  const componentUrls = [
+    new URL('../index.html', import.meta.url),
+    new URL('../src/App.jsx', import.meta.url),
+    new URL('../src/components/Header.jsx', import.meta.url),
+    new URL('../src/components/KPIBanner.jsx', import.meta.url),
+    new URL('../src/components/FilterBar.jsx', import.meta.url),
+    new URL('../src/components/H3TimeControls.jsx', import.meta.url),
+    new URL('../src/components/KeplerMap.jsx', import.meta.url),
+    new URL('../src/components/KeplerGlMap.jsx', import.meta.url),
+    new URL('../src/components/CustomSvgMap.jsx', import.meta.url),
+    new URL('../src/components/StoreTable.jsx', import.meta.url),
+    new URL('../src/components/OverlapMatrix.jsx', import.meta.url),
+    new URL('../src/components/TransitionsPanel.jsx', import.meta.url),
+    new URL('../src/components/LoadingSpinner.jsx', import.meta.url),
+    new URL('../src/components/ErrorBoundary.jsx', import.meta.url),
+  ];
+
+  const referencedClasses = new Set();
+  const addTokens = (raw) => {
+    for (const tok of raw.split(/\s+/)) {
+      if (tok && /^-?[a-z0-9_:/[\]().,-]+$/i.test(tok) && !/^(kepler|vector)$/i.test(tok)) {
+        referencedClasses.add(tok);
+      }
+    }
+  };
+
+  for (const fileUrl of componentUrls) {
+    const txt = readFileSync(fileUrl, 'utf8');
+    for (const m of txt.matchAll(/class(?:Name)?\s*=\s*"([^"]*)"/g)) {
+      addTokens(m[1]);
+    }
+    for (const m of txt.matchAll(/className\s*=\s*\{/g)) {
+      let depth = 1;
+      let i = m.index + m[0].length;
+      const start = i;
+      while (i < txt.length && depth > 0) {
+        if (txt[i] === '{') depth += 1;
+        else if (txt[i] === '}') depth -= 1;
+        i += 1;
+      }
+      const expr = txt.slice(start, i - 1);
+      for (const qm of expr.matchAll(/'([^']*)'|"([^"]*)"/g)) {
+        addTokens(qm[1] || qm[2] || '');
+      }
+      for (const tm of expr.matchAll(/`([^`]*)`/g)) {
+        const stripped = tm[1].replace(/\$\{[^}]*\}/g, ' ');
+        addTokens(stripped);
+      }
+    }
+  }
+
+  const missing = [...referencedClasses].filter((cls) => !definedClasses.has(cls)).sort();
+  assert.deepStrictEqual(
+    missing,
+    [],
+    `Missing CSS utility definitions in frontend/src/index.css: ${missing.join(', ')}`
+  );
 });

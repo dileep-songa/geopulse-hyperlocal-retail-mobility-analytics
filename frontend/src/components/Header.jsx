@@ -67,7 +67,7 @@ export default function Header({ dataSource }) {
         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200">
           <Activity className="w-3.5 h-3.5 text-amber-400" />
           <span className="text-slate-400">Study Area:</span>
-          <span className="font-medium text-slate-100">Bangalore (4 Stores)</span>
+          <span className="font-medium text-slate-100">Bengaluru (4 Stores)</span>
         </div>
       </div>
     </header>

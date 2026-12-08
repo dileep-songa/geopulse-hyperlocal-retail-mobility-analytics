@@ -1,5 +1,5 @@
 import React from 'react';
-import { Store, TrendingUp } from 'lucide-react';
+import { Store } from 'lucide-react';
 
 export default function StoreTable({ data, selectedStore, onSelectStore }) {
   if (!data || data.length === 0) return null;

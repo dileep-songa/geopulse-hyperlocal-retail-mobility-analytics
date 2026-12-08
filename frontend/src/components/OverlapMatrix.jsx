@@ -1,5 +1,5 @@
 import React from 'react';
-import { Layers, Crosshair } from 'lucide-react';
+import { Crosshair } from 'lucide-react';
 
 export default function OverlapMatrix({ pairs, selectedStore }) {
   if (!pairs || pairs.length === 0) return null;
