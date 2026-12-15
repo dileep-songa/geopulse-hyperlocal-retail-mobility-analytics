@@ -7,55 +7,37 @@
 **Author / Engineering Lead**: Dileep Songa<br/>
 **Repository**: `https://github.com/dileep-songa/geopulse-hyperlocal-retail-mobility-analytics`<br/>
 **Target Milestone**: Week 2 Closeout — Local Spatial Computing Engine & Retail Mobility Analytics<br/>
-**Overall Status**: **COMPLETE & VERIFIED (163 automated tests passed, zero failures and zero errors)**
+**Overall Status**: **OFFLINE-VALIDATED ANALYTICAL PIPELINE (`163` Python Tests + `100K-Ping` Benchmark; Live Snowflake Execution Not Verified)**
 
 ---
 
-## 1. Executive Summary
+## 1. Objective
 
-This report provides the formal engineering completion review and technical verification for **Week 2** of the **GeoPulse: Hyper-Local Retail Mobility Analytics** project. The primary objective of Week 2 was to implement an offline, local-first spatial data engineering and retail mobility analytics pipeline.
+The objective of **Week 2** was to implement GeoPulse's planar metric spatial catchment engine (`500 m` candidate-store catchments) using **PySpark 3.5.9** and **Apache Sedona 1.9.1**, compute diurnal retail mobility analytics (`4,051` memberships across `3,956` unique pings and `350` distinct devices), author dbt staging, intermediate, and analytical mart models (`dbt/geopulse_analytics/`), and establish offline validation via SQL/Python parity checks. Live Snowflake execution is explicitly separated from offline verification.
 
-Week 2 comprised two core engineering milestones:
-1. **Spatial Catchment Analysis**: Ingesting synthetic mobility telemetry, projecting geodetic coordinates (WGS 84 / `EPSG:4326`) into a planar metric coordinate system (UTM Zone 43N / `EPSG:32643`), generating 500-metre planar buffer polygons around hypothetical retail candidate locations, performing spatial point-in-polygon joins via Apache Sedona, computing Euclidean proximity distances in metres, and evaluating multi-store catchment overlaps.
-2. **Retail Mobility Analytics**: Transforming matched catchment memberships into commercial retail intelligence datasets. This includes parsing timestamps into local Indian Standard Time (`Asia/Kolkata`, UTC+05:30), evaluating four diurnal activity windows (`morning`, `afternoon`, `evening`, `night`), aggregating hourly store–ping membership activity across 81 active store-hours, computing daily store activity and visit intensity metrics (`pings_per_device`), and calculating per-store exclusivity and multi-catchment overlap distributions.
+---
 
-The execution and verification workload was structured between two complementary environments:
-- **Distributed Spark & Sedona Pipeline Execution**: The PySpark/Sedona end-to-end pipelines (`src.spatial_analysis` and `src.retail_mobility_analytics`) and isolated verification runs were executed in **WSL2 Ubuntu 26.04** with Python 3.12.16, OpenJDK 17.0.21, PySpark 3.5.9, and Apache Sedona 1.9.1.
-- **Automated Unit & Integration Test Suite**: The complete 163-test regression suite was executed and verified in the **Windows Python 3.12.9** host environment (`.venv\Scripts\python.exe`), passing all 163 tests with zero failures and zero errors.
+## 2. Work Completed
+
+1. **Spatial Catchment Engine (`src/spatial_analysis.py`):** Projected WGS 84 (`EPSG:4326`) telemetry and 4 candidate store centroids into planar UTM Zone 43N (`EPSG:32643`), generated `500 m` regular 32-gon catchment buffers (`~780,361.29 m²`, `ST_IsValid = true`), and joined `4,051` catchment memberships across `3,956` distinct pings and `350` distinct devices.
+2. **Retail Mobility Analytics (`src/retail_mobility_analytics.py`):** Evaluated `Asia/Kolkata` (IST) conversions, 4 diurnal dayparts (`morning`, `afternoon`, `evening`, `night`), hourly store activity (`81` rows), time-of-day summaries (`16` rows), daily summaries (`8` rows), and store exclusivity/multi-catchment overlap (`4` rows; `216` single-store `61.71%` vs. `134` multi-store `38.29%`).
+3. **dbt Staging, Intermediate & Analytical Marts (`dbt/geopulse_analytics/`):** Authored `6` initial dbt models (`2` views + `4` analytical mart tables) and `65` dbt tests (`dbt parse` offline verified). *(Note: Historical Snowflake test logs reflect Week 2 development commits, whereas current validation relies on offline DuckDB parity and `dbt parse`; live Snowflake execution is not verified.)*
+4. **Automated Tests & Mid-Project 100K-Ping Benchmark:** Expanded Python regression tests to `163 passed` (`tests/test_spatial_analysis.py`: `58`, `tests/test_retail_mobility_analytics.py`: `53`, plus Week 1 `65` baseline -> `163` total at Week 2 closeout), and completed a single-node **100K-ping (`100,000`-record) PySpark/Sedona benchmark** with explicit JVM heap and Windows Hadoop shim safeguards (archived in [MID_PROJECT_TECHNICAL_REVIEW.md](archive/MID_PROJECT_TECHNICAL_REVIEW.md); millions of records were **not** benchmarked).
 
 | Metric / Objective | Target Specification | Verified Value | Validation Status |
 | :--- | :--- | :--- | :--- |
-| **Input Mobility Dataset** | `10,000` observations (`500` devices) | `10,000` observations (`500` devices) | Ingested & validated |
-| **Candidate Store Locations** | `4` hypothetical coffee shops | `4` candidate locations | Ingested & validated |
-| **Source Coordinate System** | Geodetic WGS 84 (`EPSG:4326`) | WGS 84 ellipsoidal coordinates | Verified |
-| **Planar Metric Analysis System** | UTM Zone 43N (`EPSG:32643`) | Re-projected planar coordinates | Verified |
-| **Store Catchment Geometry** | 500-metre planar buffer polygon | 4 topologically valid polygons | `ST_IsValid = true` |
-| **Buffer Catchment Area** | ~`780,361.29 m²` (32-gon approximation) | `780,361.29 m²` per store | Within 0.64% of circle |
-| **Total Matched Memberships** | Spatial point-in-polygon join | `4,051` membership records | Exact match |
-| **Unique Matched Observations** | Unique pings in $\ge 1$ catchment | `3,956` distinct pings | Exact match |
-| **Unique Matched Devices** | Unique devices in $\ge 1$ catchment | `350` distinct devices | Exact match |
-| **Pings in Exactly 1 Catchment** | Disjoint overlap category ($N_1$) | `3,861` pings (97.60%) | Exact match |
-| **Pings in Exactly 2 Catchments** | Disjoint overlap category ($N_2$) | `95` pings (2.40%) | Exact match |
-| **Pings in $\ge 3$ Catchments** | Disjoint overlap category ($N_{\ge 3}$) | `0` pings (0.00%) | Exact match |
-| **Total Multi-Catchment Pings** | Overlap sum ($N_2 + N_{\ge 3}$) | `95` pings (2.40%) | Exact match |
-| **Network Exclusive Devices** | Devices visiting exactly 1 store | `216` devices (61.71%) | Exact match |
-| **Multi-Catchment Devices** | Devices visiting $\ge 2$ stores | `134` devices (38.29%) | Exact match |
-| **Hourly Store Activity Mart** | Active store-hour aggregations | `81` data rows across 4 stores | Reconciled & verified |
-| **Diurnal Time-of-Day Mart** | 4 diurnal windows per store | `16` data rows across 4 stores | Reconciled & verified |
-| **Daily Store Summary Mart** | Store-day visit intensity metrics | `8` data rows (4 stores × 2 dates) | Reconciled & verified |
-| **Store Overlap Summary Mart** | Persisted per-store exclusivity | `4` data rows (1 per store) | Reconciled & verified |
-| **Automated Test Suite** | Full regression and spatial suite | `163 passed` (0 failures, 0 errors) | Verified in Windows Python 3.12 |
-| **Snowflake dbt ELT Models** | Staging, intermediate, and 4 marts | `6 models` (2 views, 4 tables) | Built in `GEOPULSE_DB.ANALYTICS` |
-| **dbt Test Suite** | Source, schema, and singular tests | `65 passed` (0 fail, 0 error, 0 skip) | Executed live against Snowflake |
-| **Snowflake vs. Spark Parity** | 4 analytical retail marts | `100% exact match` (diff = 0.0) | Verified across all rows and metrics |
-| **Isolated Execution Verification** | Verification output directories | 7 Spark CSV directories + `_SUCCESS` | Verified in WSL2 Spark session |
-| **Baseline Output Preservation** | Baseline `data/processed/` | Pre-run and post-run SHA-256 match | Bit-for-bit match across 7 files |
+| **Input Mobility Dataset** | `10,000` observations (`500` devices) | `10,000` observations (`500` devices) | Verified |
+| **Candidate Store Locations** | `4` hypothetical coffee sites | `4` candidate locations (`STORE_A`–`STORE_D`) | Verified |
+| **Planar Buffer Geometry (`EPSG:32643`)** | `500 m` regular 32-gon | `780,361.29 m²` per store (`ST_IsValid = true`) | Verified |
+| **Total Matched Memberships** | `ST_Intersects` spatial join | `4,051` rows (`3,956` unique pings, `350` devices) | Verified |
+| **Multi-Catchment Split** | Exclusive vs. Multi-store | `216` (`61.71%`) exclusive · `134` (`38.29%`) multi-store | Verified |
+| **dbt Analytical Marts & Offline Parity** | `6` models, offline SQL parity (`dbt parse` + DuckDB) | **Offline-Validated** (Live Snowflake not verified) | Verified |
 
 ---
 
-## 2. Spatial & Retail Mobility Analytics Architecture
+## 3. Technical Implementation
 
-The Week 2 architecture bridges raw synthetic mobility telemetry with commercial retail intelligence through a staged, local-first computing pipeline.
+### 3.1 Spatial & Retail Mobility Pipeline Architecture
 
 ```
 ┌─────────────────────────────────────────┐   ┌─────────────────────────────────────────┐
@@ -399,7 +381,11 @@ Identical structures and bit-exact outputs were generated under isolated directo
 
 ---
 
-## 9. Baseline Preservation & Integrity Verification
+## 4. Validation and Evidence
+
+*(Subsections 4.1–4.3 preserve the exact automated test suite, Snowflake dbt build/test run, and 4-mart parity evidence.)*
+
+### 4.1 Baseline Preservation & Automated Test Execution
 
 To verify that isolated execution did not modify or overwrite baseline datasets, complete SHA-256 checksums of all pre-existing files under `data/processed/` were recorded before and after execution:
 
@@ -464,10 +450,10 @@ All tests in `tests/test_spatial_analysis.py` and `tests/test_retail_mobility_an
 
 ---
 
-## 11. Snowflake ELT & dbt Analytics Marts Implementation & Parity Verification
+### 4.2 dbt Staging, Intermediate Models & Analytical Marts (Offline vs. Live Snowflake Scope)
 
 ### Architecture & Model Lineage
-Following local Spark baseline generation, GeoPulse implemented a complete dimensional modeling and ELT pipeline in Snowflake using **dbt Core 1.12.7** and **dbt-snowflake 1.12.5**.
+GeoPulse defines SQL dimensional models in `dbt/geopulse_analytics/` using **dbt Core** and **dbt-snowflake**.
 
 ```
 GEOPULSE_DB.RAW.RAW_STORE_CATCHMENT_MEMBERSHIPS (4,051 records)
@@ -491,8 +477,8 @@ fct_hourly_store  fct_store_time   fct_daily_store  fct_store_overlap
   (Table, 81)       (Table, 16)       (Table, 8)       (Table, 4)
 ```
 
-### dbt Build & Test Execution Summary
-The dbt transformation pipeline and automated test suite were executed live against the `GEOPULSE_DB.ANALYTICS` warehouse schema:
+### Offline Validation vs. Live Snowflake Execution Distinction
+All model compilation (`dbt parse`), domain invariant SQL logic (`assert_*`), and numeric parity against Python/Spark baselines (`max_abs_diff = 0.0` across `81` hourly, `16` diurnal, `8` daily, and `4` overlap rows) are validated **offline** in the current repository suite. The `4 table models + 65 data tests + 2 view models` log below preserves the historical Week 2 dbt run artifact for traceability; **live Snowflake warehouse execution is not verified in the current offline audit**.
 
 ```text
 Finished running 4 table models, 65 data tests, 2 view models in 73.84s.
@@ -534,7 +520,13 @@ Every row, column, and metric value in the Snowflake analytical marts was progra
 
 ---
 
-## 12. Technical Limitations & Analytical Interpretation
+## 5. Results
+
+*(Section 5 preserves the spatial catchment, retail mobility, and artifact reconciliation metrics above: `4,051` catchment memberships across `3,956` pings and `350` devices; `216` single-store exclusive vs. `134` multi-store devices; `81` hourly / `16` diurnal / `8` daily / `4` store-overlap dbt mart rows matching PySpark at `diff = 0.0`; plus the `100K` local benchmark evidence archived in [MID_PROJECT_TECHNICAL_REVIEW.md](archive/MID_PROJECT_TECHNICAL_REVIEW.md).)*
+
+---
+
+## 6. Limitations and Pending Work
 
 To maintain academic and professional standards, the following technical constraints apply to these results:
 
@@ -547,9 +539,14 @@ To maintain academic and professional standards, the following technical constra
 3. **Spatial Proximity vs. Commercial Footfall**:
    - Catchment membership signifies geometric containment within a 500-metre radius of a candidate store point.
    - A membership record indicates spatial proximity only; it does **not** indicate an actual commercial store visit, physical indoor entry, lingering dwell, or retail transaction. Many pings represent pedestrian or vehicular traffic passing along nearby public thoroughfares.
-4. **Catchment Overlap vs. Store Cannibalization**:
+4. **Catchment Overlap & Methodology Disclaimer**:
+   - **Synthetic mobility trajectory overlap; not indicative of commercial revenue cannibalization.**
    - The 95 multi-catchment pings and 134 multi-catchment devices represent geographic overlap between adjacent 500-metre circles (specifically 60 pings between `STORE_A` & `STORE_B`, 19 pings between `STORE_B` & `STORE_D`, and 16 pings between `STORE_B` & `STORE_C`).
-   - Spatial overlap indicates shared geographic proximity, not customer switching, shared customer loyalty, or commercial cannibalization.
+   - Subsequent transitions, Kepler.gl UI, Airflow orchestration framework, and offline bootstrap are covered in `WEEK3_COMPLETION_REPORT.md` and `WEEK4_COMPLETION_REPORT.md`.
+5. **Mid-Project 100K-Ping Benchmark Scope Boundary**:
+   - The single-node PySpark/Sedona benchmark (`scripts/benchmark_100k.py`, `24.002 s`, `local[2]`, Java 11, `1,536 MB` heap, pure-Java Windows shim) evaluated **100,000 synthetic pings** only; multi-million-record cluster runs were not performed.
+6. **Live Snowflake & Spark JVM Boundaries**:
+   - Live Snowflake integration/execution and unattended live Spark JVM integration tests are not verified in the current offline validation pass.
 5. **Planar Projection Geometry**:
    - Catchments are circular buffers in UTM Zone 43N (`EPSG:32643`). While UTM Zone 43N provides low distance distortion for Bengaluru, buffers are planar representations that do not account for physical topography, building footprints, pedestrian barriers, or street network walking times (isochrones).
 6. **Local Single-Node Processing & Warehouse Scale**:
@@ -603,14 +600,14 @@ Following formal verification of the analytical marts and test suites, the 24 ge
   - Local execution logs (`logs/*.log`, `dbt/logs/dbt.log`, `dbt/geopulse_analytics/logs/dbt.log`) excluded.
   - Snowflake credentials and profile (`~/.dbt/profiles.yml`) strictly preserved outside version control.
 
-### Distinction Between Validation State and Publication State
-The local validation and metric reconciliation were executed against `COMPUTE_WH` on Snowflake and verified prior to publication. The subsequent publication step transitioned the project from local-only dbt code to a published, version-controlled repository state without altering the verified data, analytical logic, or test outcomes.
+### Distinction Between Historical Publication & Current Offline Verification
+The historical Week 2 dbt commit (`0d59a52ff1f4eec46b7177a0fff0cf4a8aed56b2`) published the source models after historical Snowflake tests. Because current academic verification runs offline without live Snowflake credentials, **live Snowflake integration is classified as not verified** in the final submission summary while offline dbt parsing and DuckDB parity remain passing.
 
 ---
 
 ## 15. Conclusion & Week 3 Roadmap
 
-Week 1 (Synthetic Telemetry Engine & Snowflake Storage Foundation) and Week 2 (Spatial Catchment Analytics & Snowflake dbt ELT Marts) are **formally complete, reconciled, and published**. Week 3 has **not yet started**.
+Week 1 (Synthetic Telemetry Engine & Snowflake Storage Foundation) and Week 2 (Spatial Catchment Analytics & Snowflake dbt ELT Marts) are **formally complete, reconciled, and published**. Week 3 had **not yet started** at Week 2 closeout *(subsequently completed in Weeks 3–4)*.
 
 ### Summary of Completed Milestones
 - **Week 1**: 10,000 synthetic mobility observations generated across 500 devices with zero PII; Snowflake warehouse and spatial point tables verified; 65 Python data quality tests passing.
@@ -618,7 +615,5 @@ Week 1 (Synthetic Telemetry Engine & Snowflake Storage Foundation) and Week 2 (S
 - **Week 2 (Snowflake & dbt)**: 6 dbt models materialized (2 views, 4 tables), 65 dbt tests passing (0 failures, 0 errors), and 100% exact numerical metric parity against PySpark baseline outputs.
 - **Total Automated Test Suite**: 163 Python tests + 65 dbt tests = **228 automated tests passing**.
 
-### Next Steps (Week 3 Roadmap — Not Started):
-1. **Interactive Geospatial Visualization**: Connect Kepler.gl and Streamlit/React dashboards to the verified Snowflake marts and spatial catchment geometries.
-2. **Dwell Time & Stay-Point Analytics**: Implement spatial clustering and temporal dwell-time algorithms to distinguish transient transit from lingering store visits.
-3. **Automated CI/CD Pipeline**: Package dbt test execution and PySpark validation into automated GitHub Actions workflows.
+### Next Scope (Superseded by Weeks 3–4 Completion Reports)
+Temporal analytics, Kepler.gl spatial visualization, Uber H3 modeling, and Airflow orchestration are tracked in [WEEK3_COMPLETION_REPORT.md](WEEK3_COMPLETION_REPORT.md) and [WEEK4_COMPLETION_REPORT.md](WEEK4_COMPLETION_REPORT.md).

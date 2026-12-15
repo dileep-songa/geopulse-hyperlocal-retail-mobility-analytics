@@ -20,6 +20,7 @@ const customizedKeplerGlReducer = keplerGlReducer.initialState({
   uiState: {
     readOnly: false,
     currentModal: null,
+    activeSidePanel: null,
   },
   mapStyle: {
     styleType: GEOPULSE_BASEMAP_STYLE_ID,

@@ -1,8 +1,8 @@
 # GeoPulse: Hyper-Local Retail Mobility Analytics
 
 [![Domain](https://img.shields.io/badge/Domain-Spatial%20Engineering%20%26%20Retail%20Analytics-blue.svg)](#project-overview--business-problem)
-[![Release](https://img.shields.io/badge/Milestone-Week%204%20Offline%20Verified%20(Live%20Runtime%20Pending)-blue.svg)](#known-limitations--scope-separation-weeks-14)
-[![Tests](https://img.shields.io/badge/Tests-271%20Offline%20Python%20%7C%20104%20Historical%20dbt%20%7C%2025%20UI-success.svg)](#testing-and-validation)
+[![Release](https://img.shields.io/badge/Status-Offline%20Validated%20(Live%20Runtime%20Pending)-blue.svg)](#known-limitations--scope-separation-weeks-14)
+[![Tests](https://img.shields.io/badge/Tests-272%20Python%20Offline%20%7C%2029%20UI%20%7C%20Clean%20Bootstrap-success.svg)](#testing-and-validation)
 [![Data Provenance](https://img.shields.io/badge/Data-100%25%20Synthetic%20(geopulse__synthetic__v1)-purple.svg)](#data-provenance--synthetic-data-disclaimer)
 
 Deterministic spatial engineering, Snowflake/dbt mobility modeling, Apache Airflow + PySpark H3 orchestration, and an interactive 3D Kepler.gl & FastAPI analytics platform for evaluating hypothetical retail site overlap in Indiranagar, Bengaluru.
@@ -34,7 +34,7 @@ Deterministic spatial engineering, Snowflake/dbt mobility modeling, Apache Airfl
 Physical retail expansion decisions rely heavily on understanding how prospective store catchments overlap and how pedestrian or vehicular trajectories move across commercial corridors. Conventional evaluation inputs carry well-known gaps:
 
 1. **Static Demographics:** Census figures capture residential density rather than intra-day corridor movement (`08:00–22:00 IST`).
-2. **POS Blindspots:** Existing point-of-sale data records only paying visitors at open stores and reveals nothing about cross-corridor exposure between candidate locations.
+2. **POS Blindspots:** Existing point-of-sale data records only completed in-store transactions at open sites and reveals nothing about cross-corridor exposure between candidate locations.
 3. **Privacy & Licensing Constraints:** Commercial Mobile Advertising ID (MAID) feeds carry cost, consent, and regulatory complexity that make them unsuitable for reproducible open engineering portfolios.
 
 **GeoPulse** pairs a deterministic, seed-locked synthetic GPS telemetry generator (`geopulse_synthetic_v1`, seed `42`) with Apache Sedona planar geometry, Snowflake/dbt dimensional modeling, in-memory DuckDB SQL parity verification, a dual-mode FastAPI service, and an official Kepler.gl v3.2.6 React dashboard. Throughout the pipeline, GeoPulse strictly distinguishes **observed spatial co-presence of synthetic devices** from **actual human footfall, commercial customers, or revenue impact**.
@@ -61,10 +61,10 @@ Using `10,000` simulated pings across `500` synthetic devices (`16 Nov 2026, 8:0
 - **Reproducible Synthetic Telemetry (`src/data_generator.py`, `src/data_quality.py`):** Seed-deterministic GPS generation with diurnal time budgeting, inward boundary reflection, and velocity-clamped movement modes (`pedestrian_walking`, `stationary_dwell`, `vehicular_transit`).
 - **Metric Spatial Join Pipeline (`src/spatial_analysis.py`, `src/retail_mobility_analytics.py`):** Projects WGS 84 points into **UTM Zone 43N (`EPSG:32643`)** using PySpark & Apache Sedona, constructs regular 32-gon `500 m` buffers (`780,361.29 m²`), and joins `4,051` catchment memberships.
 - **Independent Python Reference Engine (`src/temporal_mobility_analytics.py`):** Pure-Python implementation of UTM projection, Sutherland-Hodgman polygon clipping, anomaly segmentation, pairwise overlap, PCTR transitions, PHI/LAHS temporal profiling, and multi-store exposure accounting.
-- **Warehouse ELT & Dual Parity Testing (`dbt/geopulse_analytics/`, `tests/test_dbt_offline_reconciliation.py`):** Snowflake-dialect dbt views and marts verified both on live Snowflake (`GEOPULSE_DB.ANALYTICS`) and offline in DuckDB (`22` reconciliation tests).
-- **Controlled Dual-Mode REST API (`backend/app/`):** FastAPI service supporting offline deterministic fixtures (`DATA_SOURCE_MODE=mock`) and live Snowflake OAuth queries (`DATA_SOURCE_MODE=snowflake`, role `GEOPULSE_READ_ONLY`) with server-side credential isolation and explicit failure surfacing (zero silent mock fallback), including `/api/analytics/h3-hourly` for Week 4 H3 res 9/10 telemetry.
+- **Warehouse ELT & Offline SQL Parity (`dbt/geopulse_analytics/`, `tests/test_dbt_offline_reconciliation.py`):** Snowflake-dialect dbt staging, intermediate, and analytical mart models validated offline via `dbt parse` / `dbt compile` and in-memory DuckDB parity (`22` reconciliation tests). Live Snowflake execution is not verified in the current validation pass.
+- **Controlled Offline-Default REST API (`backend/app/`):** FastAPI service defaulting to deterministic mock-mode data access (`DATA_SOURCE_MODE=mock`) alongside a `snowflake` OAuth adapter (`role=GEOPULSE_READ_ONLY`, explicit failure surfacing without silent fallback) and `/api/analytics/h3-hourly`.
 - **Uber H3 Spatio-Temporal Aggregation (`src/h3_aggregation.py`, `src/h3_spark_aggregation.py`):** Maps GPS pings onto discrete H3 hexagonal grids at resolutions **9 (`~174 m`)** and **10 (`~66 m`)** across dense `24`-hour IST grids (`21,624` canonical rows: `4,117` observed, `17,507` `no_observation` with `NULL` movement ratios), backed by both a Python reference engine and a PySpark engine guarded by a `4 GiB` host RAM preflight check.
-- **Containerized Airflow Scaffold & DAG Definition (`airflow/`, Offline AST-Verified Only):** Dual-venv container scaffold (`apache/airflow:2.11.2-python3.12`, PostgreSQL 16, `LocalExecutor`, OpenJDK 11) defining `geopulse_daily_pipeline` (`preflight_check -> pyspark_h3_daily -> dbt_debug -> dbt_run -> dbt_test`). Live Docker Compose startup and scheduled Snowflake runs remain pending.
+- **Airflow Orchestration Framework Developed (`airflow/`, Live Execution Pending):** Dual-venv container scaffold (`apache/airflow:2.11.2-python3.12`, PostgreSQL 16, `LocalExecutor`, OpenJDK 11) defining `geopulse_daily_pipeline` (`preflight_check -> pyspark_h3_daily -> dbt_debug -> dbt_run -> dbt_test`). Verified offline via AST/stub tests (`4/4` passed); Docker/Airflow runtime execution is not validated live.
 - **Interactive 3D H3 & Catchment UI (`frontend/`):** React 18 + Redux dashboard mounting official Kepler.gl (`@kepler.gl/components@3.2.6`) on Carto DarkMatter (with `© CARTO` / `© OpenStreetMap contributors` attribution) with a native **3D `hexagonId` extrusion layer**, interactive **24-hour IST slider (`00:00–23:00`)** with resolution `9`/`10` & date switching, synchronized SVG H3 polygon fallback (`h3-js@3.7.2`), permanent store labels, and structured hover tooltips.
 
 ---
@@ -90,7 +90,7 @@ flowchart TD
         MEM --> RAW
         RAW --> STG["Staging Views (GEOPULSE_DB.ANALYTICS)<br/>stg_mobility_pings | stg_store_catchment_memberships"]
         STG --> INT["Intermediate Views<br/>int_store_spatial_states (60,000)<br/>int_store_pairwise_device_transitions (194)<br/>int_store_memberships_overlap_tagged (4,051)"]
-        INT --> MARTS["Production Marts (GEOPULSE_DB.ANALYTICS)<br/>fct_network_cannibalization_summary | fct_store_cannibalization_analysis<br/>fct_store_pairwise_overlap | fct_store_pairwise_hourly_overlap<br/>fct_store_cross_catchment_transitions | fct_store_temporal_opportunity"]
+        INT --> MARTS["Analytical Marts (dbt SQL Models)<br/>fct_network_cannibalization_summary | fct_store_cannibalization_analysis<br/>fct_store_pairwise_overlap | fct_store_pairwise_hourly_overlap<br/>fct_store_cross_catchment_transitions | fct_store_temporal_opportunity"]
     end
 
     subgraph L4 ["4. Independent Parity & Offline Verification"]
@@ -136,7 +136,7 @@ flowchart TD
 4. **Trajectory & State Modeling:**
    - `int_store_spatial_states`: Preserves the full `10,000`-ping universe across all `6` unordered store pairs (`60,000` rows: `ORIGIN_ONLY`, `DEST_ONLY`, `SHARED_PAIR`, `OUTSIDE_PAIR`).
    - `int_store_pairwise_device_transitions`: Extracts `194` valid directed transitions across `12` ordered pairs using `LEAD(...) IGNORE NULLS` with anomaly hard breaks (`> 15.0 m/s` or simultaneous coordinate conflicts).
-5. **Production Marts & API Serving:** Materializes cannibalization summaries, pairwise overlap, hourly profiles, transitions, and temporal opportunity tables served over `/api/*` by FastAPI to the React/Kepler.gl frontend.
+5. **Analytical Marts & API Serving:** Offline-validated dbt models and canonical mock-mode endpoints expose exploratory spatial overlap, hourly profiles, transitions, and H3 telemetry over `/api/*` to the React/Kepler.gl frontend.
 
 ---
 
@@ -174,13 +174,23 @@ Directed migrations $A \to B$ require departure from the last consecutive `ORIGI
 
 ## Dashboard Visualization Overview
 
-> No image screenshots are committed in this repository; live interactive renders are produced locally when running the dashboard UI.
+![GeoPulse Spatial Intelligence Dashboard (1440×900)](reports/visual_qa/01_main_dashboard_1440x900.png)
 
-The React frontend ([frontend/](frontend/)) exposes two switchable geospatial engines sharing unified store filters, layer checkboxes, an interactive **24-hour IST slider & playback bar** ([H3TimeControls.jsx](frontend/src/components/H3TimeControls.jsx)), and dynamic IST window formatting:
+**Verified Visual QA Evidence (`1440×900`, `100%` zoom):**
+- **Main Dashboard Overview:** [01_main_dashboard_1440x900.png](reports/visual_qa/01_main_dashboard_1440x900.png)
+- **Official Kepler.gl 3D H3 & Overlap Lens View:** [02_kepler_map_1440x900.png](reports/visual_qa/02_kepler_map_1440x900.png)
+- **Corridor Mobility & Overlap Insights:** [03_corridor_insights_1440x900.png](reports/visual_qa/03_corridor_insights_1440x900.png)
+- **Store Breakdown & Overlap Matrix:** [04_store_table_overlap_1440x900.png](reports/visual_qa/04_store_table_overlap_1440x900.png)
+- **Directed Transitions & Footer Disclaimer:** [05_transitions_table_footer_1440x900.png](reports/visual_qa/05_transitions_table_footer_1440x900.png)
+- **SVG Vector Topology Fallback:** [06_svg_topology_fallback_1440x900.png](reports/visual_qa/06_svg_topology_fallback_1440x900.png)
 
-- **Official Kepler.gl v3.2.6 Engine ([KeplerGlMap.jsx](frontend/src/components/KeplerGlMap.jsx)):** Renders the **Week 4 native 3D `hexagonId` H3 layer** (`h3_3d_layer`, extruded by `total_pings` over a teal-to-amber-to-red sequential ramp with hover movement/catchment tooltips and `45°` 3D camera pitch) alongside `candidate_stores` (`PointLayer` with permanent dual `textLabel` pills for `STORE_A`–`STORE_D` and store names), `store_catchments` (`500 m` 32-gons), `overlap_lens` (`3` intersecting lenses), `directed_transitions` (`12` directional corridors), and `mobility_observations` over a token-free **Carto DarkMatter** basemap (falling back transparently to Kepler's built-in `no_map` offline style if tiles cannot load). Selecting a store focuses secondary layers while retaining store markers/labels for arc-endpoint context.
+![GeoPulse Kepler.gl 3D H3 and Overlap Lens View (1440×900)](reports/visual_qa/02_kepler_map_1440x900.png)
+
+The React frontend ([frontend/](frontend/)) exposes two switchable geospatial engines sharing unified store filters, layer checkboxes, an interactive **24-hour IST slider & playback bar** ([H3TimeControls.jsx](frontend/src/components/H3TimeControls.jsx)), corridor insights ([AnalyticsInsights.jsx](frontend/src/components/AnalyticsInsights.jsx)), feature inspection ([MapFeatureInspector.jsx](frontend/src/components/MapFeatureInspector.jsx)), and dynamic IST window formatting:
+
+- **Official Kepler.gl v3.2.6 Engine ([KeplerGlMap.jsx](frontend/src/components/KeplerGlMap.jsx), lazy-loaded via `React.Suspense`):** Renders the **3D `hexagonId` H3 layer** (`h3_3d_layer`, extruded by `total_pings` over a teal-to-amber-to-red sequential ramp with concise hover telemetry and `45°` 3D camera pitch) alongside `candidate_stores` (`PointLayer` with high-contrast dark pill labels for `STORE_A`–`STORE_D` and store names), `store_catchments` (`500 m` 32-gons), `overlap_lens` (`3` high-contrast orchid-magenta intersecting lenses), `directed_transitions` (`12` directional corridors), and `mobility_observations` over a token-free **Carto DarkMatter** basemap (falling back transparently to Kepler's built-in `no_map` offline style if tiles cannot load). Selecting a store focuses secondary layers while retaining store markers/labels for arc-endpoint context.
 - **24-Hour IST Explorer & Playback ([H3TimeControls.jsx](frontend/src/components/H3TimeControls.jsx)):** Supports switching H3 resolution (`9` / `10`), switching local date (`2026-11-16` / `2026-11-17`), keyboard-accessible scrubbing across `00:00–23:00 IST`, `900 ms` Play/Pause animation, Prev/Next/Reset controls, an optional toggle to display `no_observation` footprint polygons, and honest empty-hour status banners (`16:00 IST` on `2026-11-16` and `07:00–23:00 IST` on `2026-11-17` report `0` pings and `No observation` rather than synthetic interpolation).
-- **SVG Topology Fallback ([CustomSvgMap.jsx](frontend/src/components/CustomSvgMap.jsx)):** Planar projection canvas rendering real `h3-js@3.7.2` H3 hex boundaries (`h3ToGeoBoundary`), anti-overlap pill labels (`STORE_B` offset below its marker opposite `STORE_D`), zoom/pan controls, dynamic overlap lenses, and tooltips displaying observed store visitor counts, catchment radii (`500 m`), and cell-level movement ratios.
+- **SVG Topology Fallback ([CustomSvgMap.jsx](frontend/src/components/CustomSvgMap.jsx)):** Planar projection canvas rendering real `h3-js@3.7.2` H3 hex boundaries (`h3ToGeoBoundary`), anti-overlap pill labels (`STORE_B` offset below its marker opposite `STORE_D`), compact layer legend, zoom/pan controls, dynamic overlap lenses, and tooltips displaying observed store device counts, catchment radii (`500 m`), and cell-level movement ratios.
 
 ---
 
@@ -201,7 +211,7 @@ The React frontend ([frontend/](frontend/)) exposes two switchable geospatial en
 
 ### 100K Local Workstation Spatial Benchmark (`Run 1` — Explicitly Scoped)
 
-Executed `2026-11-25` via `scripts/benchmark_100k.py` ([MID_PROJECT_TECHNICAL_REVIEW.md](reports/MID_PROJECT_TECHNICAL_REVIEW.md)):
+Executed `2026-11-25` via `scripts/benchmark_100k.py` ([MID_PROJECT_TECHNICAL_REVIEW.md](reports/archive/MID_PROJECT_TECHNICAL_REVIEW.md)):
 
 - **Workload & Runtime:** `100,000` synthetic pings (`5,000` devices, seed `42`) processed on a **single-node local workstation** using PySpark `3.5.9` + Apache Sedona `1.9.1` (`local[2]`, Java 11, `1,536 MB` heap, custom pure-Java Hadoop shim `tools/shims/`).
 - **Measured Output:** Total wall-clock time **`24.002 s`** (`12.701 s` pipeline execution); matched **`43,283` catchment memberships** across **`42,105` distinct matched pings** and **`3,631` distinct matched devices** (`Peak Java Worker RSS: 894.09 MB`).
@@ -224,7 +234,10 @@ Create a Python 3.12 virtual environment for backend/testing and copy [.env.exam
 python -m venv .venv-unified
 .\.venv-unified\Scripts\python.exe -m pip install -r requirements-dev.txt
 Copy-Item .env.example .env
+.\.venv-unified\Scripts\python.exe scripts/bootstrap_offline_fixtures.py
 ```
+
+*(Note: `scripts/bootstrap_offline_fixtures.py` deterministically regenerates the gitignored `data/raw/synthetic_mobility_pings.csv`, Week 2 `data/processed/*` catchment/membership/hourly CSVs, and `tools/shims/windows-hadoop-shim.jar` on Windows so offline `pytest` and mock backend endpoints work cleanly on a fresh checkout. Pass `--engine spark` to execute the PySpark/Sedona Week 2 pipeline when Java 11+, cached Sedona JARs, and sufficient RAM are available.)*
 
 *(For lightweight backend serving only without Spark/DuckDB test tools, install `-r requirements-backend.txt` instead.)*
 
@@ -273,11 +286,12 @@ docker compose -f airflow/docker-compose.yml up --build
 
 ## Testing and Validation
 
-### 1. Unified Offline Python Suite (`271` passed, `2` Spark JVM skipped; `273` total collected)
+### 1. Unified Offline Python Suite (`272` passed, `2` Spark JVM skipped; `274` total collected)
 
-*(Set `DATA_SOURCE_MODE=mock` in PowerShell so `test_health_endpoint` asserts offline mock mode cleanly even if `.env` targets Snowflake.)*
+*(Note: `test_health_endpoint` isolates offline mock mode inside `tests/test_api.py`; setting `DATA_SOURCE_MODE=mock` in PowerShell ensures any local Snowflake settings in `.env` do not alter other suite behavior. `tests/test_h3_api.py` uses Starlette/AnyIO `TestClient` loopback `socketpair()`, so it requires host socket access rather than a loopback-restricted terminal sandbox.)*
 
 ```powershell
+.\.venv-unified\Scripts\python.exe scripts/bootstrap_offline_fixtures.py
 $env:DATA_SOURCE_MODE = 'mock'
 .\.venv-unified\Scripts\python.exe -m pip check
 .\.venv-unified\Scripts\python.exe -m pytest tests/ -v
@@ -292,12 +306,12 @@ $env:DATA_SOURCE_MODE = 'mock'
 | `tests/test_retail_mobility_analytics.py` | 53 | IST dayparts & Week 2 PySpark aggregations |
 | `tests/test_temporal_mobility_analytics.py` | 23 | Polygon clipping, `194` intermediate transition events, cannibalization, hourly parity |
 | `tests/test_dbt_offline_reconciliation.py` | 22 | In-memory DuckDB parity for all Snowflake dbt marts (`12` aggregate transition pairs) & invariants |
-| `tests/test_api.py` | 20 | FastAPI endpoints, Pydantic contracts, OAuth/Snowflake DAL mocking |
+| `tests/test_api.py` | 21 | FastAPI endpoints, Pydantic contracts, mock DAL caching & OAuth/Snowflake DAL mocking |
 | `tests/test_h3_api.py` | 6 | `/api/analytics/h3-hourly` HTTP `TestClient` serialization/filters/`400`/`404`/`422` & 21,624×19 Phase 1A.1 parity |
 | `tests/test_airflow_dag_integrity.py` | 4 | Offline AST, Airflow `LocalExecutor` topology, cgroup/meminfo preflight, zero secret literals |
 | `tests/test_h3_aggregation.py` | 9 | H3 res 9/10 grid determinism, 10K canonical reconciliation, `no_observation` vs `unserved` |
 | `tests/test_h3_spark_aggregation.py` | 11 *(+2 skipped; 14 subtests)* | PySpark H3 schema/parity/preflight checks (`TestLiveSparkParityIntegration` skipped unless `RUN_SPARK_TESTS=1`) |
-| **Unified Offline Total** | **271** | **0 failures (`273` collected incl. `2` skipped live Spark tests)** |
+| **Unified Offline Total** | **272** | **0 failures (`274` collected incl. `2` skipped live Spark tests)** |
 
 - **Live Spark Parity Evidence & Guardrails:** When executed with `RUN_SPARK_TESTS=1` (Java 11 + `tools/shims/windows-hadoop-shim.jar`), `test_spark_10k_canonical_parity_with_phase1a1` **passed** (`21,624` H3 hourly rows + `10,000` ping assignments reconciled against Phase 1A.1). The edge-case test (`test_spark_optional_provenance_empty_input_invalid_and_duplicates`) requires `>= 4.00 GiB` free RAM at session launch (recommended `>= 6.00 GiB` workstation headroom) and remains pending when free host RAM drops below threshold.
 
@@ -309,25 +323,46 @@ npm.cmd --prefix frontend test
 npm.cmd --prefix frontend run build
 ```
 
-- `npm.cmd --prefix frontend test`: **25/25 passed** (`components.test.js` `8` incl. full JSX/CSS utility audit, `kepler_integration.test.js` `13`, `h3_layer_and_slider.test.js` `4` via `node --test`)
-- `npm.cmd --prefix frontend run build`: **Exit code `0`** (Vite `v6.4.6` production bundle in `frontend/dist/`)
+- `npm.cmd --prefix frontend test`: **29/29 passed** (`components.test.js` `11` incl. provenance guard, CSS cascade & accessibility audit; `kepler_integration.test.js` `14` incl. overlap lens, contrast labels & concise tooltips; `h3_layer_and_slider.test.js` `4` via `node --test`)
+- `npm.cmd --prefix frontend run build`: **Exit code `0`** (Vite `v6.4.6` production bundle in `frontend/dist/` with lazy `KeplerGlMap` code-split chunk)
 
-### 3. Warehouse & Offline dbt Verification
+### 3. Offline dbt & Warehouse Scope
 
-- **Live Snowflake dbt validation (historical Week 3 evidence)** (`dbt/geopulse_analytics/target/run_results.json`, `2026-11-30T16:10:01Z`): **`104` scoped dbt tests passed** (`0` failures) in `GEOPULSE_DB.ANALYTICS` (pre-Week 4; excludes H3).
-- **Offline dbt parse:**
-  ```powershell
-  dbt parse --project-dir dbt/geopulse_analytics --no-version-check
-  ```
+- **Offline SQL & Parse Verification:** `dbt parse --project-dir dbt/geopulse_analytics --profiles-dir airflow/profiles --no-version-check` exits `0` (`1` generic-test deprecation notice on `intermediate_week3.yml` preserved for dbt `1.8.4` compatibility), and all SQL logic is reconciled offline against Python via DuckDB (`22` tests in `tests/test_dbt_offline_reconciliation.py`).
+- **Live Cloud Scope Boundary:** Live Snowflake integration and loading are **not verified** in the current validation pass (local `dbt/geopulse_analytics/target/run_results.json` reflects `193` offline `dbt compile` results from `2026-12-07`; automated H3-to-Snowflake ingestion and H3 dbt marts remain pending).
+
+### 4. Final Validation Summary
+
+| Validation | Result |
+| :--- | :--- |
+| Fresh-checkout bootstrap | Passed |
+| Deterministic CSV regeneration | 10 matching SHA-256 digests |
+| Python offline tests | 272 passed, 2 skipped |
+| H3 API tests | 6 passed |
+| Frontend tests | 29 passed |
+| Frontend production build | Passed |
+| Python compileall | Passed |
+| Git diff check | Passed |
+
+*(Note: `272 passed, 2 skipped` represents `266` general offline Python tests + `6` H3 API `TestClient` tests; `2` live Spark JVM tests in `TestLiveSparkParityIntegration` were skipped because `RUN_SPARK_TESTS != 1`. Explicit non-validated scope: **Live Snowflake integration not verified · Docker/Airflow execution not verified · Live Spark JVM integration tests not executed**.)*
+
+### 5. Milestone Completion Reports
+
+- **Week 1 — Data Generation & Foundations:** [WEEK1_COMPLETION_REPORT.md](reports/WEEK1_COMPLETION_REPORT.md)
+- **Week 2 — Spatial Engineering & Analytics:** [WEEK2_COMPLETION_REPORT.md](reports/WEEK2_COMPLETION_REPORT.md)
+- **Mid-Project Review (100K-Ping Benchmark):** [MID_PROJECT_TECHNICAL_REVIEW.md](reports/archive/MID_PROJECT_TECHNICAL_REVIEW.md)
+- **Week 3 — Mobility Analytics & Dashboard:** [WEEK3_COMPLETION_REPORT.md](reports/WEEK3_COMPLETION_REPORT.md)
+- **Week 4 — Automation & Final Refinement:** [WEEK4_COMPLETION_REPORT.md](reports/WEEK4_COMPLETION_REPORT.md)
+- **Historical Archive:** [reports/archive/](reports/archive/)
 
 ---
 
 ## Data Provenance & Synthetic Data Disclaimer
 
 > [!IMPORTANT]
-> **100% Synthetic Telemetry (`geopulse_synthetic_v1`) — Zero Personal Data**
+> **Synthetic mobility trajectory overlap; not indicative of commercial revenue cannibalization.**
 >
-> All GPS pings, UUID identifiers, candidate store coordinates (`STORE_A`–`STORE_D`), and derived mobility metrics in GeoPulse are **100% synthetically simulated** (`seed=42`). No consumer GPS feeds, telecom records, or Mobile Advertising IDs (MAIDs) are collected, stored, or processed. Candidate store overlap and cross-catchment transitions represent **hypothetical spatial co-presence** only—they do **not** measure actual customer store entry, purchasing behavior, brand switching, commercial cannibalization, or revenue impact.
+> All GPS pings, UUID identifiers, candidate store coordinates (`STORE_A`–`STORE_D`), and derived mobility metrics in GeoPulse are **100% synthetically simulated** (`geopulse_synthetic_v1`, `seed=42`). No consumer GPS feeds, telecom records, or Mobile Advertising IDs (MAIDs) are collected, stored, or processed. Candidate store overlap and cross-catchment transitions provide exploratory spatial intelligence for hypothetical retail locations—they do **not** measure actual customer visits, purchasing behavior, brand switching, or revenue loss.
 
 ---
 
@@ -338,11 +373,11 @@ npm.cmd --prefix frontend run build
 2. **Spatial Proximity vs. Store Visit:** Presence within a `500 m` polygon or active H3 cell does not distinguish indoor retail entry from passersby on adjacent roads.
 3. **Modeled Operating Window & Partial Day Telemetry:** Hourly opportunity (`PHI`/`LAHS`) assumes `08:00–21:59 IST`, whereas the `geopulse_synthetic_v1` dataset spans `22h 52m` (`16 Nov 2026, 8:00 AM – 17 Nov 2026, 6:52 AM IST`). Hours outside observed pings (e.g., `16 Nov 00:00–07:00`, `16:00` IST and `17 Nov 07:00–23:00` IST) carry explicit `no_observation` status and `NULL` ratios rather than synthetic interpolation.
 4. **No Point-of-Sale Data:** Revenue, basket value, and conversion scoring (`CRS`) remain excluded.
-5. **Workstation, CI & Container Validation Boundaries:** 100K benchmark tested local Spark `local[2]` containment joins (`store_catchments`, `store_catchment_memberships`, `store_catchment_summary`); Airflow container startup and live Docker Compose/Snowflake runs remain unexecuted (`GEOPULSE_READ_ONLY` template cannot execute `dbt run`, and unattended runs require noninteractive auth rather than interactive OAuth); automated H3-to-Snowflake ingestion and H3 dbt marts are not implemented (`SnowflakeDataAccessLayer.get_h3_hourly_activity` returns HTTP `404`); and GitHub Actions CI remains pending because several offline integration tests (`test_dbt_offline_reconciliation.py`, `test_temporal_mobility_analytics.py`, `test_api.py` hourly fixtures) read gitignored local CSV datasets absent from a clean Git checkout.
+5. **Workstation, CI & Runtime Validation Boundaries:** The 100K-ping benchmark evaluated single-node PySpark `local[2]` containment joins (`store_catchments`, `store_catchment_memberships`, `store_catchment_summary`) and did not benchmark millions of records. Live Snowflake integration, Airflow container execution (`GEOPULSE_READ_ONLY` template role cannot run DDL; unattended auth differs from interactive OAuth), and automated H3-to-Snowflake ingestion/dbt marts are **not verified** in this offline submission (`SnowflakeDataAccessLayer.get_h3_hourly_activity` returns HTTP `404`), and live Spark JVM H3 tests remain skipped when `RUN_SPARK_TESTS != 1`.
 
 ### Scope Separation
-- **Implemented & Offline-Verified (Weeks 1–4):** Deterministic telemetry simulation & QA, PySpark/Sedona spatial joins, pure-Java Windows Hadoop shim, 100K local benchmark, Python reference temporal & H3 res 9/10 engines, PySpark H3 engine with `4 GiB` RAM safeguard, authored Airflow container scaffold & daily DAG (`geopulse_daily_pipeline`, offline AST/stub tests only), Week 1–3 Snowflake + dbt models (`GEOPULSE_DB.ANALYTICS`, historical `104/104` dbt tests on `2026-11-30`), DuckDB SQL parity suite, FastAPI backend (`mock` / `snowflake` OAuth + `/api/analytics/h3-hourly`), and React + Kepler.gl v3.2.6 3D `hexagonId` & 24h IST slider dashboard.
-- **Not Implemented / Pending Runtime Execution:** Automated H3-to-Snowflake ingestion & H3 dbt marts, live Docker/Airflow Compose execution with a noninteractive least-privilege dbt role, second live Spark edge-case JVM test under `>= 6 GiB` host headroom, GitHub Actions CI on clean checkouts, and OpenStreetMap / OSRM pedestrian walking-network isochrones.
+- **Offline-Validated Analytical Pipeline (Weeks 1–4):** Deterministic telemetry generation (`seed=42`) & QA, pure-Java Windows Hadoop shim, Python/Sedona `500 m` catchment joins (`4,051` memberships), 100K-ping local benchmark, Python reference temporal & H3 Res 9/10 engines, PySpark H3 engine (`4 GiB` RAM gate), Airflow orchestration framework & daily DAG (`4` offline AST/stub tests), DuckDB dbt SQL parity (`22` tests) & `dbt parse`, FastAPI mock-mode backend + `/api/analytics/h3-hourly`, React/Kepler.gl 3D dashboard, and deterministic clean-checkout bootstrap (`scripts/bootstrap_offline_fixtures.py`).
+- **Not Verified / Pending Runtime Scope:** Live Snowflake integration & warehouse loading verification, Docker/Airflow runtime execution, live Spark JVM integration tests, automated H3-to-Snowflake ingestion & H3 dbt marts, GitHub Actions CI, and OpenStreetMap / OSRM walking-network isochrones.
 
 ---
 
@@ -396,25 +431,27 @@ geopulse-hyperlocal-retail-mobility-analytics/
 │   │   ├── App.jsx                         # Root dashboard, error handling & footer
 │   │   ├── store.js                        # Redux store with keplerGlReducer & Carto style
 │   │   ├── index.css                       # Dark-theme typography & utility styles
-│   │   ├── components/                     # Header, KPIBanner, FilterBar, H3TimeControls, KeplerMap, KeplerGlMap, CustomSvgMap, StoreTable, OverlapMatrix, TransitionsPanel
+│   │   ├── components/                     # Header, KPIBanner, FilterBar, H3TimeControls, KeplerMap, KeplerGlMap, CustomSvgMap, AnalyticsInsights, MapFeatureInspector, StoreTable, OverlapMatrix, TransitionsPanel
 │   │   ├── data/mockData.js                # Canonical frontend reference fixtures
 │   │   ├── services/api.js                 # Typed fetch wrapper for /api/*
-│   │   └── utils/                          # h3Helpers.js, mapHelpers.js & formatters.js
+│   │   └── utils/                          # analyticsHelpers.js, h3Helpers.js, mapHelpers.js & formatters.js
 │   └── test/
-│       ├── components.test.js              # Component, branding, CSS audit & formatter tests (8 tests)
-│       ├── kepler_integration.test.js      # Kepler.gl Redux, layers, labels & tooltip tests (13 tests)
+│       ├── components.test.js              # Component, branding, accessibility, provenance, CSS & formatter tests (11 tests)
+│       ├── kepler_integration.test.js      # Kepler.gl Redux, layers, overlap lens, labels & tooltip tests (14 tests)
 │       └── h3_layer_and_slider.test.js     # H3 hexagonId 3D layer, h3-js boundaries & 24h slider tests (4 tests)
 ├── reports/
-│   ├── .pre_week3_baseline_manifest.json   # SHA-256 baseline integrity manifest
-│   ├── MID_PROJECT_TECHNICAL_REVIEW.md     # Weeks 1–2 review & 100K benchmark audit
-│   ├── WEEK1_COMPLETION_REPORT.md          # Week 1 milestone summary
-│   ├── WEEK2_COMPLETION_REPORT.md          # Week 2 milestone summary
-│   └── WEEK3_COMPLETION_REPORT.md          # Week 3 implementation & remediation evidence
+│   ├── WEEK1_COMPLETION_REPORT.md          # Week 1 milestone completion report
+│   ├── WEEK2_COMPLETION_REPORT.md          # Week 2 milestone completion report
+│   ├── WEEK3_COMPLETION_REPORT.md          # Week 3 milestone completion report
+│   ├── WEEK4_COMPLETION_REPORT.md          # Week 4 completion report (H3, spatial-temporal UI & Airflow scaffold)
+│   ├── visual_qa/                          # Final 6 verified 1440×900 visual QA screenshots (01–06)
+│   └── archive/                            # Historical daily reports, mid-project review & pre-Week 3 manifest
 ├── scripts/
+│   ├── bootstrap_offline_fixtures.py       # Fresh-clone offline data & Windows Hadoop shim bootstrap
 │   └── benchmark_100k.py                   # Single-node 100K local Spark spatial benchmark
 ├── sql/snowflake/                          # Base Snowflake DDL templates
-├── src/                                    # Core Python simulation, QA, Sedona & temporal engines
-├── tests/                                  # Python unit, API, Airflow & DuckDB SQL parity tests (271 unique offline passes; 2 Spark skipped)
+├── src/                                    # Core Python simulation, QA, Sedona, temporal & H3 engines
+├── tests/                                  # Python unit, API, Airflow & DuckDB SQL parity tests (272 unique offline passes; 2 Spark skipped)
 └── tools/shims/                            # Pure-Java Windows Hadoop filesystem shim
 ```
 

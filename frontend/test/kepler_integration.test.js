@@ -34,6 +34,7 @@ import {
   GEOPULSE_BASEMAP_STYLE_ID,
   GEOPULSE_BASEMAP_FALLBACK_ID,
   GEOPULSE_LAYER_IDS,
+  GEOPULSE_H3_LAYER_ID,
   enrichKeplerStoreFeatures,
   buildKeplerDatasetEntries,
   buildKeplerMapConfig,
@@ -45,6 +46,9 @@ import {
   getStoreLabelPlacement,
   getStoreLabelDisplay,
   getStoreTooltipDetails,
+  computeFloatingTooltipPosition,
+  extractKeplerClickedDetails,
+  GEOPULSE_H3_DATASET_META,
 } from '../src/utils/mapHelpers.js';
 
 test('1. Verify official Kepler.gl component is imported and exported as a valid React component', () => {
@@ -346,6 +350,7 @@ test('8. Verify genuine Kepler.gl store initializes token-free Carto basemap, 5 
   geoStore.dispatch(registerEntry({ id: GEOPULSE_MAP_ID }));
 
   const initialInstance = geoStore.getState().keplerGl[GEOPULSE_MAP_ID];
+  assert.strictEqual(initialInstance.uiState.activeSidePanel, null, 'Kepler layer sidebar must start collapsed by default');
   assert.strictEqual(initialInstance.mapStyle.styleType, GEOPULSE_BASEMAP_STYLE_ID);
   assert.ok(
     initialInstance.mapStyle.mapStyles[GEOPULSE_BASEMAP_STYLE_ID].url.includes('basemaps.cartocdn.com'),
@@ -389,6 +394,14 @@ test('8. Verify genuine Kepler.gl store initializes token-free Carto basemap, 5 
       instance.visState.layers.map((l) => l.id).sort(),
       Object.values(GEOPULSE_LAYER_IDS).sort()
     );
+    assert.strictEqual(instance.visState.layerOrder[0], GEOPULSE_LAYER_IDS.stores, 'stores_layer must stay first in layerOrder');
+    assert.strictEqual(
+      instance.visState.layerOrder[instance.visState.layerOrder.length - 1],
+      GEOPULSE_LAYER_IDS.catchments,
+      'catchments_layer must draw below stores, H3, overlap, and transitions'
+    );
+    const catchmentsLayer = instance.visState.layers.find((l) => l.id === GEOPULSE_LAYER_IDS.catchments);
+    assert.strictEqual(catchmentsLayer.config.visConfig.filled, false, 'Catchment rings must be outline-only without opaque polygon fill');
     assert.strictEqual(
       instance.visState.layers.find((l) => l.id === GEOPULSE_LAYER_IDS.overlap_lens)?.config.dataId,
       'overlap_lens'
@@ -658,4 +671,118 @@ test('13. Verify dashboard Header replaces Week 3 Milestone with Spatial Intelli
   assert.ok(headerSource.includes('Spatial Intelligence Dashboard'));
   assert.ok(headerSource.includes('GeoPulse'));
   assert.ok(headerSource.includes('Hyper-Local Retail Mobility Analytics'));
+});
+
+test('14. Verify product-facing H3 naming, concise hover config, tooltip clamping, and click inspector helpers', () => {
+  assert.strictEqual(GEOPULSE_H3_DATASET_META.label, 'GeoPulse — Hourly H3 Mobility Hexagons');
+  assert.ok(!GEOPULSE_H3_DATASET_META.label.includes('Week 4'));
+
+  const cfg = buildKeplerMapConfig({ includeH3Layer: true, includeVisitorTooltip: true });
+  const h3HoverFields = cfg.config.visState.interactionConfig.tooltip.fieldsToShow.h3_hourly_activity.map(
+    (f) => f.name
+  );
+  assert.deepStrictEqual(h3HoverFields, [
+    'hex_id',
+    'hour_label_ist',
+    'total_pings',
+    'distinct_devices',
+    'movement_summary',
+  ]);
+  assert.strictEqual(cfg.config.visState.interactionConfig.coordinate.enabled, false);
+
+  // Floating tooltip offsets near center and flips near right/bottom bounds
+  const centerPos = computeFloatingTooltipPosition({ x: 300, y: 200 }, { width: 1000, height: 520 });
+  assert.deepStrictEqual(centerPos, { left: 314, top: 214 });
+  const edgePos = computeFloatingTooltipPosition(
+    { x: 960, y: 490 },
+    { width: 1000, height: 520 },
+    { width: 228, height: 96 }
+  );
+  assert.ok(edgePos.left < 960 - 14 && edgePos.left >= 12);
+  assert.ok(edgePos.top < 490 - 14 && edgePos.top >= 12);
+
+  // Click extraction normalizes GeoJSON store features cleanly
+  const storeClick = extractKeplerClickedDetails(
+    {
+      picked: true,
+      layer: { id: GEOPULSE_LAYER_IDS.stores, config: { dataId: 'candidate_stores' } },
+      object: { properties: { store_id: 'STORE_A', store_name: 'GeoPulse Coffee A' } },
+    },
+    null,
+    { stores: MOCK_STORES, cannibalizationData: MOCK_STORE_CANNIBALIZATION }
+  );
+  assert.strictEqual(storeClick.type, 'store');
+  assert.strictEqual(storeClick.isStoreMarker, true);
+  assert.strictEqual(storeClick.id, 'STORE_A');
+  assert.strictEqual(storeClick.data.distinct_devices_store, 146);
+
+  // Click extraction normalizes H3 DataContainer rows with full metrics
+  const h3Click = extractKeplerClickedDetails(
+    {
+      picked: true,
+      layer: { id: 'h3_3d_layer', config: { dataId: GEOPULSE_H3_DATASET_META.id } },
+      object: { _rowIndex: 0 },
+    },
+    {
+      [GEOPULSE_H3_DATASET_META.id]: {
+        fields: [{ name: 'hex_id' }, { name: 'total_pings' }],
+        dataContainer: {
+          valueAt: (row, col) => (row === 0 && col === 0 ? '8961892e893ffff' : 25),
+        },
+      },
+    },
+    {
+      h3Rows: [
+        {
+          hex_id: '8961892e893ffff',
+          h3_resolution: 9,
+          local_date: '2026-11-16',
+          hour_label_ist: '09:00–10:00 IST',
+          total_pings: 25,
+          distinct_devices: 8,
+          catchment_status_display: 'Multi-store zone',
+        },
+      ],
+    }
+  );
+  assert.strictEqual(h3Click.type, 'h3');
+  assert.strictEqual(h3Click.data.hex_id, '8961892e893ffff');
+  assert.strictEqual(h3Click.data.catchment_status_display, 'Multi-store zone');
+
+  // Stores layer keeps canonical STORE_A..D colors and non-colliding legible labels
+  const storesCfg = cfg.config.visState.layers.find((l) => l.id === GEOPULSE_LAYER_IDS.stores);
+  assert.strictEqual(storesCfg.visualChannels.colorField.name, 'store_id');
+  assert.deepStrictEqual(storesCfg.config.visConfig.colorRange.colors, [
+    '#2563EB',
+    '#DC2626',
+    '#16A34A',
+    '#D97706',
+  ]);
+  assert.strictEqual(storesCfg.config.textLabel[0].outlineWidth, 0);
+  assert.strictEqual(storesCfg.config.textLabel[1].outlineWidth, 0);
+  assert.strictEqual(storesCfg.config.textLabel[1].anchor, 'start');
+  assert.strictEqual(storesCfg.config.textLabel[1].alignment, 'center');
+  assert.ok(storesCfg.config.textLabel[0].size >= 15);
+  assert.ok(storesCfg.config.textLabel[1].size >= 12);
+
+  const h3Cfg = cfg.config.visState.layers.find((l) => l.id === GEOPULSE_H3_LAYER_ID);
+  assert.ok(h3Cfg.config.visConfig.opacity < 0.75);
+  assert.ok(h3Cfg.config.visConfig.opacity <= 0.35, 'H3 fill opacity must stay translucent enough for overlap lens visibility');
+  assert.ok(h3Cfg.config.visConfig.coverage >= 0.9, 'H3 coverage must stay tight enough to avoid fragmenting corridor curves');
+
+  // Overlap lens draws before 3D H3 hexagons (later in layerOrder) and above catchments
+  // with cohesive orchid-magenta styling distinct from teal/amber/cyan/store hues
+  const overlapOrderIdx = cfg.config.visState.layerOrder.indexOf(GEOPULSE_LAYER_IDS.overlap_lens);
+  const h3OrderIdx = cfg.config.visState.layerOrder.indexOf(GEOPULSE_H3_LAYER_ID);
+  const catchmentsOrderIdx = cfg.config.visState.layerOrder.indexOf(GEOPULSE_LAYER_IDS.catchments);
+  assert.ok(
+    overlapOrderIdx > h3OrderIdx && overlapOrderIdx < catchmentsOrderIdx,
+    'overlap_lens_layer must render before 3D H3 hexagons and above catchments_layer'
+  );
+  const overlapCfg = cfg.config.visState.layers.find((l) => l.id === GEOPULSE_LAYER_IDS.overlap_lens);
+  assert.deepStrictEqual(overlapCfg.config.color, [217, 70, 239]);
+  assert.deepStrictEqual(overlapCfg.config.visConfig.strokeColor, [240, 171, 252]);
+  assert.ok(overlapCfg.config.visConfig.opacity >= 0.5 && overlapCfg.config.visConfig.opacity < 0.85);
+  assert.ok(overlapCfg.config.visConfig.thickness >= 2.5);
+  assert.strictEqual(overlapCfg.config.visConfig.strokeOpacity, 1.0);
 });

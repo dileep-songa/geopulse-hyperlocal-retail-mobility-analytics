@@ -209,7 +209,7 @@ To evaluate geographic dispersion without planar distortion, observations were p
 
 A forensic comparison was conducted regarding the dataset SHA-256 baseline:
 - **Historical Intermediate Hash**: `2d5b109ec8d318736403cacc8b0d6412a3da373508b4ffcb4e2422574d377e8b` was produced during the initial Day 2 generation draft prior to technical audit. That initial version utilized specular boundary reflection which truncated step distances at bounding perimeters.
-- **Authoritative Committed Baseline**: `a5070e6a0d94ba6ddc23151564c42d1365d0453cde83c55513f4cda14a124aa8` was generated following the user's Day 2 Technical Audit when predictive inward boundary steering was introduced to preserve exact physical speeds without step truncation. This hash was officially committed and documented in [reports/WEEK1_DAY2_GENERATION_REPORT.md](file:///c:/project/geopulse-hyperlocal-retail-mobility-analytics/reports/WEEK1_DAY2_GENERATION_REPORT.md) (commit `0723c2a`).
+- **Authoritative Committed Baseline**: `a5070e6a0d94ba6ddc23151564c42d1365d0453cde83c55513f4cda14a124aa8` was generated following the user's Day 2 Technical Audit when predictive inward boundary steering was introduced to preserve exact physical speeds without step truncation. This hash was officially committed and documented in [WEEK1_DAY2_GENERATION_REPORT.md](WEEK1_DAY2_GENERATION_REPORT.md) (commit `0723c2a`).
 - **Preservation Verification Evidence**: Separate before-and-after checksum comparisons independently verified that the raw dataset `data/raw/synthetic_mobility_pings.csv` remained completely unmodified during validation engine execution:
   - Checksum: `a5070e6a0d94ba6ddc23151564c42d1365d0453cde83c55513f4cda14a124aa8`
   - Byte count: `1,644,477 bytes` (10,000 data rows + 1 header)

@@ -22,6 +22,7 @@ import {
   GEOPULSE_BASEMAP_STYLE_ID,
   GEOPULSE_H3_DATASET_META,
   GEOPULSE_H3_LAYER_ID,
+  GEOPULSE_LAYER_IDS,
   buildH3DatasetEntry,
   buildKeplerDatasetEntries,
   buildKeplerMapConfig,
@@ -287,6 +288,10 @@ test('3. Genuine Kepler.gl Redux loads 3D hexagonId layer, slices hours, and tog
     assert.strictEqual(keplerH3Layer.type, 'hexagonId');
     assert.strictEqual(keplerH3Layer.config.visConfig.enable3d, true);
 
+    const h3Idx = instance.visState.layerOrder.indexOf(GEOPULSE_H3_LAYER_ID);
+    const overlapIdx = instance.visState.layerOrder.indexOf(GEOPULSE_LAYER_IDS.overlap_lens);
+    assert.ok(h3Idx !== -1 && overlapIdx !== -1 && overlapIdx > h3Idx, 'Redux layerOrder must place 3D H3 layer above overlap_lens_layer so overlap lenses remain visible');
+
     // Replace with empty hour 16 preserving schema fields
     const emptyEntry = buildH3DatasetEntry(slice16.rows, processRowObject, slice16.templateRow);
     const pEmpty = geoStore.dispatch(
@@ -388,9 +393,11 @@ test('4. H3 UI source wiring preserves accessibility, SVG hover order, legend, a
   assert.ok(cssSrc.includes('.sm\\:grid-cols-12'));
   assert.ok(cssSrc.includes('.lg\\:grid-cols-\\[repeat\\(24\\,minmax\\(0\\,1fr\\)\\)\\]'));
 
-  // SVG H3 layer must paint after catchment rings, cover Indiranagar bounds, and disclose approximation
+  // SVG H3 layer must paint after catchment rings, preserve canonical Indiranagar bounds, and disclose approximation
   assert.ok(svgSrc.includes('Indiranagar') && !svgSrc.includes('Koramangala'));
-  assert.ok(svgSrc.includes('minLat: 12.965'));
+  assert.ok(svgSrc.includes('minLon: 77.625') && svgSrc.includes('maxLon: 77.655'));
+  assert.ok(svgSrc.includes('minLat: 12.965') && svgSrc.includes('maxLat: 12.990'));
+  assert.ok(appSrc.includes('AnalyticsInsights'));
   const catchmentIdx = svgSrc.indexOf('{/* 1. Catchment Buffers (32-gons) */}');
   const h3LayerIdx = svgSrc.indexOf('data-layer="svg-h3-layer"');
   assert.ok(catchmentIdx > 0 && h3LayerIdx > catchmentIdx, 'SVG H3 layer must render after catchment fills');

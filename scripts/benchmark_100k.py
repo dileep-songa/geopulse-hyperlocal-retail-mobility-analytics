@@ -863,7 +863,7 @@ def configure_spark_pre_launch_environment(extra_jars: Optional[List[str]] = Non
         if not WINDOWS_HADOOP_SHIM_JAR.is_file():
             raise FileNotFoundError(
                 f"Required Windows Hadoop filesystem shim JAR not found at '{WINDOWS_HADOOP_SHIM_JAR}'. "
-                "Compile tools/shims/WindowsLocalFileSystem.java before launching Spark."
+                "Compile tools/shims/WindowsLocalFileSystem.java or run 'python scripts/bootstrap_offline_fixtures.py' before launching Spark."
             )
         shim_jar_str = str(WINDOWS_HADOOP_SHIM_JAR.resolve())
         if shim_jar_str not in jars:
@@ -898,7 +898,7 @@ def initialize_benchmark_sedona_session(app_name: str = "GeoPulse-SpatialAnalysi
         if not WINDOWS_HADOOP_SHIM_JAR.is_file():
             raise FileNotFoundError(
                 f"Required Windows Hadoop filesystem shim JAR not found at '{WINDOWS_HADOOP_SHIM_JAR}'. "
-                "Compile tools/shims/WindowsLocalFileSystem.java before launching Spark."
+                "Compile tools/shims/WindowsLocalFileSystem.java or run 'python scripts/bootstrap_offline_fixtures.py' before launching Spark."
             )
         all_jars.append(str(WINDOWS_HADOOP_SHIM_JAR.resolve()))
 

@@ -5,7 +5,10 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import math
 import os
+from pathlib import Path
 import unittest
+
+from src.config import resolve_processed_part_csv
 
 from src.temporal_mobility_analytics import (
     classify_pairwise_state,
@@ -276,11 +279,21 @@ class TestMetricsAndParity(unittest.TestCase):
 class TestIntegrationWith10KDatasetAndSedonaParity(unittest.TestCase):
     """Integration test pinning exact Sedona 10K dataset parity."""
 
-    def test_exact_sedona_10k_catchment_membership_parity(self):
-        stores_path = "data/reference/synthetic_store_locations.csv"
-        pings_path = "data/raw/synthetic_mobility_pings.csv"
-        catchments_path = "data/processed/week2_verification/store_catchments/part-00000-add80fd6-392e-4363-9704-248ee09f2202-c000.csv"
-        memberships_path = "data/processed/week2_verification/store_catchment_memberships/part-00000-39b544ad-119e-4473-819c-c8304a9025af-c000.csv"
+    @staticmethod
+    def _load_canonical_10k_inputs(include_memberships: bool = False):
+        stores_path = Path("data/reference/synthetic_store_locations.csv")
+        pings_path = Path("data/raw/synthetic_mobility_pings.csv")
+        if not pings_path.is_file():
+            raise FileNotFoundError(
+                f"Missing canonical raw mobility CSV at '{pings_path}'. "
+                "Run 'python scripts/bootstrap_offline_fixtures.py' to regenerate gitignored offline fixtures."
+            )
+
+        catchments_path = resolve_processed_part_csv(
+            "data/processed/week2_verification/store_catchments",
+            preferred_filename="part-00000-add80fd6-392e-4363-9704-248ee09f2202-c000.csv",
+            artifact_label="Week 2 verification store_catchments",
+        )
 
         with open(stores_path, "r", encoding="utf-8") as f:
             store_rows = list(csv.DictReader(f))
@@ -288,11 +301,24 @@ class TestIntegrationWith10KDatasetAndSedonaParity(unittest.TestCase):
             ping_rows = list(csv.DictReader(f))
         with open(catchments_path, "r", encoding="utf-8") as f:
             catchment_wkt_map = {r["store_id"]: r["geometry_wkt"] for r in csv.DictReader(f)}
-        with open(memberships_path, "r", encoding="utf-8") as f:
-            sedona_memberships = list(csv.DictReader(f))
 
         engine = TemporalMobilityEngine.from_store_records(store_rows, catchment_wkt_map=catchment_wkt_map)
         pings = engine.load_pings(ping_rows)
+
+        if not include_memberships:
+            return engine, pings, None
+
+        memberships_path = resolve_processed_part_csv(
+            "data/processed/week2_verification/store_catchment_memberships",
+            preferred_filename="part-00000-39b544ad-119e-4473-819c-c8304a9025af-c000.csv",
+            artifact_label="Week 2 verification store_catchment_memberships",
+        )
+        with open(memberships_path, "r", encoding="utf-8") as f:
+            sedona_memberships = list(csv.DictReader(f))
+        return engine, pings, sedona_memberships
+
+    def test_exact_sedona_10k_catchment_membership_parity(self):
+        engine, pings, sedona_memberships = self._load_canonical_10k_inputs(include_memberships=True)
 
         # Verify 100% exact membership parity with Week 2 Sedona baseline
         sedona_pairs = {(r["ping_id"], r["store_id"]) for r in sedona_memberships}
@@ -345,19 +371,7 @@ class TestIntegrationWith10KDatasetAndSedonaParity(unittest.TestCase):
         )
 
     def test_exact_194_transitions_and_directed_pair_distribution(self):
-        stores_path = "data/reference/synthetic_store_locations.csv"
-        pings_path = "data/raw/synthetic_mobility_pings.csv"
-        catchments_path = "data/processed/week2_verification/store_catchments/part-00000-add80fd6-392e-4363-9704-248ee09f2202-c000.csv"
-
-        with open(stores_path, "r", encoding="utf-8") as f:
-            store_rows = list(csv.DictReader(f))
-        with open(pings_path, "r", encoding="utf-8") as f:
-            ping_rows = list(csv.DictReader(f))
-        with open(catchments_path, "r", encoding="utf-8") as f:
-            catchment_wkt_map = {r["store_id"]: r["geometry_wkt"] for r in csv.DictReader(f)}
-
-        engine = TemporalMobilityEngine.from_store_records(store_rows, catchment_wkt_map=catchment_wkt_map)
-        pings = engine.load_pings(ping_rows)
+        engine, pings, _ = self._load_canonical_10k_inputs()
 
         expected_pair_counts = {
             ("STORE_A", "STORE_B"): 23,
@@ -404,19 +418,7 @@ class TestIntegrationWith10KDatasetAndSedonaParity(unittest.TestCase):
 
     def test_cannibalization_analysis_10k_dataset(self):
         """Test cannibalization analytics calculations on canonical 10K dataset."""
-        stores_path = "data/reference/synthetic_store_locations.csv"
-        pings_path = "data/raw/synthetic_mobility_pings.csv"
-        catchments_path = "data/processed/week2_verification/store_catchments/part-00000-add80fd6-392e-4363-9704-248ee09f2202-c000.csv"
-
-        with open(stores_path, "r", encoding="utf-8") as f:
-            store_rows = list(csv.DictReader(f))
-        with open(pings_path, "r", encoding="utf-8") as f:
-            ping_rows = list(csv.DictReader(f))
-        with open(catchments_path, "r", encoding="utf-8") as f:
-            catchment_wkt_map = {r["store_id"]: r["geometry_wkt"] for r in csv.DictReader(f)}
-
-        engine = TemporalMobilityEngine.from_store_records(store_rows, catchment_wkt_map=catchment_wkt_map)
-        pings = engine.load_pings(ping_rows)
+        engine, pings, _ = self._load_canonical_10k_inputs()
 
         store_rows_res = engine.compute_fct_store_cannibalization_analysis(pings)
         self.assertEqual(len(store_rows_res), 4)

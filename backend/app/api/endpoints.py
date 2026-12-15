@@ -33,10 +33,10 @@ def get_stores(dal: DataAccessLayer = Depends(get_data_access_layer)):
 
 @router.get("/kpis/cannibalization", response_model=CannibalizationKPISchema, summary="Get network cannibalization KPIs")
 def get_cannibalization_kpis(dal: DataAccessLayer = Depends(get_data_access_layer)):
-    """Retrieve overall study-area customer mobility & cannibalization KPIs.
+    """Retrieve overall study-area synthetic device catchment overlap KPIs.
 
-    Includes multi-store device percentage (38.29%), unique devices across any store (350),
-    and unique multi-store devices visiting >= 2 catchments (134).
+    Includes multi-store device percentage (38.29%), distinct catchment-reached devices (350),
+    and distinct multi-store devices active in >= 2 catchments (134).
     """
     try:
         return dal.get_cannibalization_kpis()
@@ -53,7 +53,7 @@ def get_store_cannibalization(
     store_id: Optional[str] = Query(None, description="Filter by candidate store (e.g. STORE_A, STORE_B)"),
     dal: DataAccessLayer = Depends(get_data_access_layer),
 ):
-    """Retrieve store-level breakdown of unique devices, exclusive visitors, and multi-catchment overlap."""
+    """Retrieve store-level breakdown of unique devices, exclusive devices, and multi-catchment overlap."""
     try:
         return dal.get_store_cannibalization(store_id=store_id)
     except DataAccessError as e:
@@ -79,7 +79,7 @@ def get_pairwise_overlap(
 @router.get(
     "/analytics/cross-catchment-transitions",
     response_model=List[CrossCatchmentTransitionSchema],
-    summary="Get directional customer transit statistics",
+    summary="Get directional cross-catchment transition statistics",
 )
 def get_cross_catchment_transitions(
     origin_store_id: Optional[str] = Query(None, description="Origin store filter"),
@@ -87,7 +87,7 @@ def get_cross_catchment_transitions(
     max_duration_minutes: Optional[float] = Query(None, description="Max median transit duration in minutes"),
     dal: DataAccessLayer = Depends(get_data_access_layer),
 ):
-    """Retrieve directional customer mobility transitions across candidate store catchments."""
+    """Retrieve directional synthetic device transitions across candidate store catchments."""
     try:
         return dal.get_cross_catchment_transitions(
             origin_store_id=origin_store_id,
@@ -101,7 +101,7 @@ def get_cross_catchment_transitions(
 @router.get(
     "/analytics/hourly-activity",
     response_model=List[HourlyStoreActivitySchema],
-    summary="Get diurnal store footfall activity",
+    summary="Get diurnal store catchment ping activity",
 )
 def get_hourly_activity(
     store_id: Optional[str] = Query(None, description="Filter by store ID"),

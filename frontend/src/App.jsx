@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 import Header from './components/Header';
 import KPIBanner from './components/KPIBanner';
 import FilterBar from './components/FilterBar';
@@ -7,6 +8,7 @@ import KeplerMap from './components/KeplerMap';
 import StoreTable from './components/StoreTable';
 import OverlapMatrix from './components/OverlapMatrix';
 import TransitionsPanel from './components/TransitionsPanel';
+import AnalyticsInsights from './components/AnalyticsInsights';
 import LoadingSpinner from './components/LoadingSpinner';
 import ErrorBoundary from './components/ErrorBoundary';
 import { api } from './services/api';
@@ -25,6 +27,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [dataSource, setDataSource] = useState('loading');
+  const [retryNonce, setRetryNonce] = useState(0);
 
   const [stores, setStores] = useState([]);
   const [kpis, setKpis] = useState(null);
@@ -43,8 +46,9 @@ export default function App() {
   const [h3IncludeZero, setH3IncludeZero] = useState(false);
   const [h3Playing, setH3Playing] = useState(false);
 
-  // Filter state
+  // Filter & map engine state
   const [selectedStore, setSelectedStore] = useState(null);
+  const [activeEngine, setActiveEngine] = useState('kepler');
   const [layerVisibility, setLayerVisibility] = useState({
     catchments: true,
     transitions: true,
@@ -151,7 +155,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [retryNonce]);
 
   // 24-hour IST playback timer
   useEffect(() => {
@@ -215,95 +219,141 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+    <div className="min-h-screen gp-shell-body text-slate-100 flex flex-col font-sans">
       <Header dataSource={dataSource} />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-5">
         <ErrorBoundary>
           {loading ? (
             <LoadingSpinner />
           ) : error ? (
-            <div className="bg-red-950/40 border border-red-800 rounded-xl p-6 text-center text-red-200">
-              <p className="font-semibold">{error}</p>
+            <div
+              role="alert"
+              className="bg-red-950/40 border border-red-800 rounded-xl p-6 text-center text-slate-200 my-4 space-y-3"
+            >
+              <AlertTriangle className="w-10 h-10 text-red-400 mx-auto" aria-hidden="true" />
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-white">
+                  Analytics API Connection Unavailable
+                </h2>
+                <p className="text-xs text-red-300 font-mono">{error}</p>
+                <p className="text-xs text-slate-300">
+                  Start the FastAPI backend on port 8000 (default offline mock mode) or verify configured Snowflake connectivity.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setDataSource('loading');
+                  setRetryNonce((n) => n + 1);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-red-800 hover:bg-red-700 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Retry Connection</span>
+              </button>
             </div>
           ) : (
             <>
-              {/* 1. KPI Summary Banner */}
+              {/* 1. Compact Telemetry KPI Strip */}
               <KPIBanner kpis={kpis} />
 
-              {/* 2. Interactive Store & Layer Filter Bar */}
-              <FilterBar
+              {/* 2. Map-First Spatial Intelligence Workspace */}
+              <section id="spatial-workspace" aria-label="Interactive spatial workspace" className="space-y-3">
+                <FilterBar
+                  stores={stores}
+                  selectedStore={selectedStore}
+                  onSelectStore={setSelectedStore}
+                  layerVisibility={layerVisibility}
+                  onToggleLayer={toggleLayer}
+                  activeEngine={activeEngine}
+                  onChangeEngine={setActiveEngine}
+                />
+
+                <KeplerMap
+                  stores={stores}
+                  cannibalizationData={cannibalizationData}
+                  transitions={transitions}
+                  keplerDatasets={keplerDatasets}
+                  selectedStore={selectedStore}
+                  onSelectStore={setSelectedStore}
+                  layerVisibility={layerVisibility}
+                  h3Slice={h3Slice}
+                  h3Enabled={h3Status === 'ready'}
+                  activeEngine={activeEngine}
+                  onChangeEngine={setActiveEngine}
+                />
+
+                <H3TimeControls
+                  resolution={h3Resolution}
+                  onChangeResolution={handleChangeH3Resolution}
+                  availableResolutions={h3Indexed?.resolutions}
+                  localDate={h3Date}
+                  onChangeDate={handleChangeH3Date}
+                  availableDates={availableH3Dates}
+                  hourOfDay={h3Hour}
+                  onChangeHour={(nextH) => {
+                    setH3Playing(false);
+                    setH3Hour(nextH);
+                  }}
+                  observedHours={observedHoursForSlot}
+                  isPlaying={h3Playing}
+                  onTogglePlay={() => setH3Playing((p) => !p)}
+                  onPrevHour={() => {
+                    setH3Playing(false);
+                    setH3Hour((h) => stepH3Hour(h, -1));
+                  }}
+                  onNextHour={() => {
+                    setH3Playing(false);
+                    setH3Hour((h) => stepH3Hour(h, 1));
+                  }}
+                  onReset={handleResetH3}
+                  includeZeroObservation={h3IncludeZero}
+                  onToggleIncludeZeroObservation={setH3IncludeZero}
+                  summary={h3Slice?.summary || null}
+                  h3Status={h3Status}
+                  h3StatusMessage={h3StatusMessage}
+                  selectedStore={selectedStore}
+                />
+              </section>
+
+              {/* 3. Meaningful Corridor Analytics Visualizations */}
+              <AnalyticsInsights
                 stores={stores}
+                cannibalizationData={cannibalizationData}
+                pairwiseOverlap={pairwiseOverlap}
+                transitions={transitions}
+                h3Indexed={h3Indexed}
+                h3Resolution={h3Resolution}
+                h3Date={h3Date}
+                h3Hour={h3Hour}
+                h3Status={h3Status}
                 selectedStore={selectedStore}
                 onSelectStore={setSelectedStore}
-                layerVisibility={layerVisibility}
-                onToggleLayer={toggleLayer}
-              />
-
-              {/* 2B. Week 4 H3 24-Hour Spatial-Temporal Controls */}
-              <H3TimeControls
-                resolution={h3Resolution}
-                onChangeResolution={handleChangeH3Resolution}
-                availableResolutions={h3Indexed?.resolutions}
-                localDate={h3Date}
-                onChangeDate={handleChangeH3Date}
-                availableDates={availableH3Dates}
-                hourOfDay={h3Hour}
-                onChangeHour={(nextH) => {
+                onSelectHour={(nextH) => {
                   setH3Playing(false);
                   setH3Hour(nextH);
                 }}
-                observedHours={observedHoursForSlot}
-                isPlaying={h3Playing}
-                onTogglePlay={() => setH3Playing((p) => !p)}
-                onPrevHour={() => {
-                  setH3Playing(false);
-                  setH3Hour((h) => stepH3Hour(h, -1));
-                }}
-                onNextHour={() => {
-                  setH3Playing(false);
-                  setH3Hour((h) => stepH3Hour(h, 1));
-                }}
-                onReset={handleResetH3}
-                includeZeroObservation={h3IncludeZero}
-                onToggleIncludeZeroObservation={setH3IncludeZero}
-                summary={h3Slice?.summary || null}
-                h3Status={h3Status}
-                h3StatusMessage={h3StatusMessage}
-                selectedStore={selectedStore}
               />
 
-              {/* 3. Kepler.gl Map Topology Visualization */}
-              <KeplerMap
-                stores={stores}
-                cannibalizationData={cannibalizationData}
-                transitions={transitions}
-                keplerDatasets={keplerDatasets}
-                selectedStore={selectedStore}
-                onSelectStore={setSelectedStore}
-                layerVisibility={layerVisibility}
-                h3Slice={h3Slice}
-                h3Enabled={h3Status === 'ready'}
-              />
-
-              {/* 4. Store Cannibalization Table */}
-              <StoreTable
-                data={cannibalizationData}
-                selectedStore={selectedStore}
-                onSelectStore={setSelectedStore}
-              />
-
-              {/* 5. Lower Grid: Overlap Matrix & Transitions Panel */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <OverlapMatrix pairs={pairwiseOverlap} selectedStore={selectedStore} />
-                <TransitionsPanel transitions={transitions} selectedStore={selectedStore} />
-              </div>
+              {/* 4. Full-Width Unclipped Metric Tables */}
+              <section id="metric-tables" aria-label="Canonical analytical metric tables" className="space-y-4">
+                <StoreTable
+                  data={cannibalizationData}
+                  stores={stores}
+                  selectedStore={selectedStore}
+                  onSelectStore={setSelectedStore}
+                />
+                <OverlapMatrix pairs={pairwiseOverlap} stores={stores} selectedStore={selectedStore} />
+                <TransitionsPanel transitions={transitions} stores={stores} selectedStore={selectedStore} />
+              </section>
             </>
           )}
         </ErrorBoundary>
       </main>
 
-      <footer className="bg-slate-900 border-t border-slate-800 py-5 px-4 sm:px-6 text-xs text-slate-300">
+      <footer className="gp-header border-t border-slate-800/80 py-4 px-4 sm:px-6 text-xs text-slate-300">
         <div className="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="font-semibold text-white text-sm tracking-tight">
@@ -330,8 +380,8 @@ export default function App() {
                 </span>
               </div>
             )}
-            <p className="text-amber-300 leading-relaxed">
-              <span className="font-semibold">Methodology Disclaimer:</span> Synthetic mobility trajectory overlap; not indicative of commercial revenue cannibalization.
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              <span className="font-medium text-amber-400/80">Methodology Disclaimer:</span> Synthetic mobility trajectory overlap; not indicative of commercial revenue cannibalization.
             </p>
           </div>
         </div>

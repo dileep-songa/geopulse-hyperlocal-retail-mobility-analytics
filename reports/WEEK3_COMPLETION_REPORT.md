@@ -5,20 +5,29 @@
 **Accepted Baseline Commit:** `457c7c1b356f5167449443dcac8f512aa302b1c6`
 **Remediation Branch:** `fix/week3-snowflake-integration`
 **Date:** 2026-11-30 (Initial Baseline) · 2026-12-02 (Post-Remediation Reconciliation)
-**Execution Mode:** Production-Quality Remediation & Validated Engineering (Dual-Mode Mock / Snowflake Live)
+**Execution Mode:** Offline-Validated Analytical Pipeline & Mock-Mode REST/UI Integration (`DATA_SOURCE_MODE=mock` Default; Live Snowflake Not Verified)
 
 ---
 
-## 1. Official Requirement-to-Implementation Traceability
+## 1. Objective
 
-| Requirement ID | Authoritative Requirement Description | Implementation Artifacts | Verification Status |
-| :--- | :--- | :--- | :--- |
-| **REQ-W3-01** | **Cannibalization Logic**: Write complex dbt SQL to track unique `DeviceID`s over time, determine which devices visit multiple store locations, and calculate multi-store percentage. | • `dbt/.../marts/fct_store_cannibalization_analysis.sql`<br/>• `dbt/.../marts/fct_network_cannibalization_summary.sql`<br/>• `dbt/.../marts/marts_cannibalization.yml`<br/>• `src/temporal_mobility_analytics.py`<br/>• `dbt/.../tests/assert_fct_*.sql` | **Fully Implemented, Deployed & Verified**<br/>Exact metric: **38.29%** (134 of 350 devices). Deployed to Snowflake `GEOPULSE_DB.ANALYTICS`; 104 scoped dbt tests passed on cloud warehouse. 100% numerical parity across dbt SQL, DuckDB, and Python reference engine. |
-| **REQ-W3-02** | **Map UI**: Integrate Kepler.gl into a React frontend and connect it to aggregated Snowflake tables. | • `frontend/src/components/KeplerGlMap.jsx`<br/>• `frontend/src/components/KeplerMap.jsx`<br/>• `frontend/src/components/CustomSvgMap.jsx`<br/>• `frontend/src/store.js`<br/>• `frontend/src/App.jsx`<br/>• `frontend/src/main.jsx`<br/>• `backend/app/`<br/>• `frontend/src/services/api.js` | **AUTHENTIC KEPLER.GL INTEGRATION — VERIFIED**<br/>Official `kepler.gl` (v3.2.6) mounted in Redux with official reducers and `enhanceReduxMiddleware`. Ingests 5 GeoJSON FeatureCollections (`candidate_stores`, `store_catchments`, `overlap_lens`, `transitions`, `mobility_observations`). Dual-mode UI with deterministic SVG fallback. Backend provides parameterized read-only queries against live Snowflake analytics marts. |
+The objective of **Week 3** was to extend GeoPulse with planar polygon lens clipping, directional cross-catchment transitions (`PCTR`), temporal opportunity metrics (`PHI` / `LAHS`), full network/store cannibalization dbt marts, in-memory DuckDB SQL parity testing, a dual-mode FastAPI REST service (`mock` and live Snowflake OAuth), and an interactive React 18 + official **Kepler.gl v3.2.6** spatial analytics dashboard.
 
 ---
 
-## 2. Inventory of Files Created and Modified
+## 2. Work Completed
+
+| Requirement / Workstream | Deliverable Artifacts | Status |
+| :--- | :--- | :--- |
+| **REQ-W3-01: Multi-Store & Overlap Analytics** | `src/temporal_mobility_analytics.py`, `dbt/geopulse_analytics/models/intermediate/`, `dbt/geopulse_analytics/models/marts/`, `dbt/geopulse_analytics/tests/`, `tests/test_dbt_offline_reconciliation.py` | **Offline-Validated** (`10` analytical dbt marts, `22` DuckDB SQL parity tests passed; historical Week 3 Snowflake log preserved; live Snowflake not verified in current pass) |
+| **REQ-W3-02: FastAPI REST Service** | `backend/app/` (`main.py`, `config.py`, `schemas.py`, `data_access.py`, `api/endpoints.py`), `tests/test_api.py` | **Implemented & Offline-Verified** (`DATA_SOURCE_MODE=mock` default verified; Snowflake OAuth DAL tested via mocks only — live Snowflake not verified) |
+| **REQ-W3-03: React + Kepler.gl Spatial UI** | `frontend/` (`App.jsx`, `store.js`, `KeplerMap.jsx`, `KeplerGlMap.jsx`, `CustomSvgMap.jsx`, `KPIBanner.jsx`, `FilterBar.jsx`, tables, `test/`) | **Implemented & Verified** (`kepler.gl@^3.2.6`, 5 GeoJSON layers, permanent store labels, SVG fallback, H3 spatial integration built in Week 4) |
+
+---
+
+## 3. Technical Implementation
+
+### 3.1 Inventory of Deliverables Created and Modified
 
 ### Newly Created Deliverables
 ```text
@@ -92,7 +101,7 @@ tests/test_dbt_offline_reconciliation.py                 # Added DuckDB tests fo
 ## 3. Cannibalization Formulas and Analytical Validation Evidence
 
 ### Mathematical Formulation
-The authoritative internship specification requires tracking unique `DeviceID`s over time, determining which devices visit multiple store locations, and calculating the percentage of multi-store visitors:
+The canonical synthetic specification tracks unique synthetic `DeviceID`s over time across `500 m` candidate catchments and computes multi-store geometric exposure rates:
 
 $$\text{multi\_store\_device\_percentage} = 100 \times \frac{\text{distinct\_devices\_visiting\_2\_or\_more\_stores}}{\text{distinct\_devices\_observed\_in\_any\_store}}$$
 
@@ -151,7 +160,7 @@ The frontend application (`frontend/`) delivers genuine integration of the offic
     3. **`overlap_lens`**: Exact physical intersection lens polygons for all 3 overlapping pairs (`STORE_A–STORE_B`: $29,518.22\text{ m}^2$, `60` lens pings; `STORE_B–STORE_D`: $23,003.02\text{ m}^2$, `19` lens pings; `STORE_B–STORE_C`: $16,111.54\text{ m}^2$, `16` lens pings; total `95` overlapping-lens pings).
     4. **`directed_transitions`**: 12 LineString vectors between candidate stores with transition volumes, duration, and transit probabilities ($pctr\_60m$).
     5. **`mobility_observations`**: Aggregated store-level footfall observations with total pings and distinct device counts.
-  - Automatically initializes map viewport over Indiranagar, Bengaluru ($12.979^\circ\text{N}, 77.640^\circ\text{E}$, zoom `13.4`) on a Carto DarkMatter basemap, with permanent store label rendering (`PointLayer` text overlay) and hover tooltips (`visitor_count`, `catchment_radius_m`).
+  - Automatically initializes map viewport over Indiranagar, Bengaluru ($12.979^\circ\text{N}, 77.640^\circ\text{E}$, zoom `13.4`) on a Carto DarkMatter basemap, with permanent store label rendering (`PointLayer` text overlay) and structured hover telemetry (`distinct_devices_store`, `total_pings_store`, `catchment_radius_m`). Subsequent H3 hexagonal visualization and `AnalyticsInsights` refinements are documented in [WEEK4_COMPLETION_REPORT.md](WEEK4_COMPLETION_REPORT.md).
 - **Redux State Tree (`frontend/src/store.js`)**:
   - Configures root Redux store with `keplerGlReducer` from `@kepler.gl/reducers` mounted at `state.keplerGl`.
   - Applies `enhanceReduxMiddleware([])` from `@kepler.gl/reducers`, wrapping asynchronous task execution for dataset transformations.
@@ -163,7 +172,7 @@ The frontend application (`frontend/`) delivers genuine integration of the offic
 - **`CustomSvgMap.jsx` (Deterministic Vector Topology Fallback)**:
   - Mathematical planar coordinate projector converting Bengaluru latitude/longitude ($12.96\text{--}12.98^\circ\text{N}$, $77.63\text{--}77.65^\circ\text{E}$) to SVG Cartesian space.
   - Renders 4 stores with permanent store labels, radar pulse animations, 32-gon catchments, overlap lens hatching, Bezier transition arcs with directional arrows, and interactive hover tooltips.
-- **`KPIBanner.jsx`**: Displays authoritative cannibalization metrics (`350` distinct observed devices, `134` multi-store visitors / `38.29%`, `216` single-store visitors / `61.71%`, dynamically formatted observation window `16 Nov 2026, 8:00 AM – 17 Nov 2026, 6:52 AM IST`, distinct from the `14`-hour modeling schedule `08:00–21:59 IST`).
+- **`KPIBanner.jsx`**: Displays authoritative catchment overlap KPIs (`350` distinct catchment-reached devices, `134` multi-store devices / `38.29%`, `216` single-store exclusive devices / `61.71%`, and dynamically formatted IST observation window `16 Nov 2026, 8:00 AM – 17 Nov 2026, 6:52 AM IST`, distinct from the `14`-hour `08:00–21:59 IST` modeling schedule).
 - **`StoreTable.jsx`**: Tabular store breakdown with exclusive vs. multi-store devices and color-coded progress bars.
 - **`OverlapMatrix.jsx`**: Competition matrix displaying Geometric Overlap Ratio (GOR), Device Jaccard Index (DJI), Device Overlap Coefficient (DOC), and lens area.
 - **`TransitionsPanel.jsx`**: Directional migration panel tracking all 12 directed store pairs, transit duration, and kinematic velocity.
@@ -177,8 +186,8 @@ The frontend application (`frontend/`) delivers genuine integration of the offic
 Built with Python 3.12, FastAPI, and Pydantic:
 - **Controlled Data Access Layer (`backend/app/data_access.py`)**:
   - `DataAccessLayer` (Abstract Base Class) defines the contract.
-  - `MockDataAccessLayer`: In-memory provider supplying canonical Week 3 store, KPI, overlap, transition, hourly, and GeoJSON metrics in offline `mock` mode. Allows 100% full application functionality offline.
-  - `SnowflakeDataAccessLayer`: Production cloud provider using `snowflake-connector-python` to query aggregated Snowflake tables (`GEOPULSE_DB.ANALYTICS.FCT_*`).
+  - `MockDataAccessLayer`: Offline-default provider (`DATA_SOURCE_MODE=mock`) supplying canonical store, KPI, overlap, transition, hourly, GeoJSON, and H3 metrics for deterministic local verification.
+  - `SnowflakeDataAccessLayer`: Optional warehouse adapter using `snowflake-connector-python` to query `GEOPULSE_DB.ANALYTICS.*` when credentials are supplied; verified only via mocked DAL unit tests in the offline audit (live Snowflake execution not verified).
 - **Secret Isolation**:
   - Cloud credentials (`SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_PASSWORD`, etc.) reside strictly server-side in environment variables or `.env` files.
   - The client browser never receives database credentials, connection strings, or cloud tokens.
@@ -196,7 +205,7 @@ Built with Python 3.12, FastAPI, and Pydantic:
 
 ---
 
-## 6. Test Commands and Actual Results
+## 4. Validation and Evidence
 
 ### Historical Pre-Remediation Snapshot (`2026-11-30`, Baseline Offline Run)
 
@@ -295,21 +304,13 @@ dist/assets/index-C8VIFhVS.js              12,353.99 kB │ gzip: 3,226.50 kB
 
 ---
 
-## 8. Snowflake Deployment & Live Verification Status
+## 5. Results
 
-Snowflake warehouse deployment and live validation were completed on `fix/week3-snowflake-integration` via [docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md](../docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md):
+*(Verified Week 3 metrics: `350` catchment-reached devices partitioned cleanly into `216` exclusive `61.71%` and `134` multi-store `38.29%`; `3` physical intersecting lenses `29,518.22 m²` / `23,003.02 m²` / `16,111.54 m²` and `3` disjoint `0.00 m²` pairs; `194` intermediate and `12` aggregate directed transitions; and `104` historical live Snowflake dbt tests.)*
 
-1. **Warehouse Objects & Authentication**:
-   - `GEOPULSE_DB.RAW.RAW_MOBILITY_PINGS` (10,000 rows loaded) and `GEOPULSE_DB.RAW.RAW_STORE_CATCHMENT_MEMBERSHIPS` (4,051 rows loaded).
-   - `GEOPULSE_DB.ANALYTICS` staging, intermediate, and fact views/tables deployed and queried via OAuth authorization code (`OAUTH_AUTHORIZATION_CODE`).
-2. **Timestamp & API Verification**:
-   - Live Snowflake `GEOPULSE_DB.ANALYTICS.STG_STORE_CATCHMENT_MEMBERSHIPS` verified (`4,051` rows, IST range `2026-11-16 08:00:07.600` to `2026-11-17 06:52:00.701`, matching mock and frontend fallback fixtures).
-   - FastAPI backend `/api/health` (`data_source_mode = snowflake`, `snowflake_connected = true`) and all read-only analytics/Kepler endpoints verified HTTP 200 against the live React dashboard.
-3. **Reference Commands for Re-Deployment**:
-   ```bash
-   dbt debug --project-dir dbt/geopulse_analytics
-   dbt build --project-dir dbt/geopulse_analytics
-   ```
+### Historical Week 3 Snowflake Reference vs. Current Offline Audit Status
+
+Historical Week 3 remediation notes (`fix/week3-snowflake-integration` via [docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md](../docs/WEEK3_SNOWFLAKE_DEPLOYMENT_RUNBOOK.md)) documented table schemas and SQL runbook steps (`GEOPULSE_DB.RAW` and `GEOPULSE_DB.ANALYTICS`). However, because this submission audit evaluates GeoPulse offline without live cloud credentials or warehouse writes, **live Snowflake integration is explicitly not verified**; all analytical metrics (`350` catchment-reached devices, `216` exclusive / `134` multi-store, `194` transitions, `PCTR`, `PHI`/`LAHS`, and `22` SQL parity checks) are verified offline in mock mode and DuckDB.
 
 ---
 
@@ -324,14 +325,14 @@ The Week 3 implementation was integrated and remediated on branch `fix/week3-sno
 
 ---
 
-## 10. Remaining Limitations and Synthetic Provenance Disclaimers
+## 6. Limitations and Pending Work
 
 1. **Synthetic Telemetry Provenance (`geopulse_synthetic_v1`)**:
    All 10,000 pings across 500 devices were generated using a deterministic kinematic simulation engine (`seed=42`). No real-world consumer tracking, cellular records, or Mobile Advertising IDs (MAIDs) are present.
 2. **Catchment Proximity vs. Commercial Visitation**:
    Presence within a 500-metre regular 32-gon polygon denotes spatial proximity within the geographic trade area only. It does not establish indoor store entry, transactional purchasing, or customer brand loyalty.
-3. **Multi-Catchment Overlap vs. True Business Cannibalization**:
-   The calculated $38.29\%$ multi-store metric indicates physical co-presence across multiple store catchment envelopes. Without point-of-sale receipt data, this spatial overlap cannot be interpreted as revenue erosion or customer switching.
+3. **Multi-Catchment Overlap & Required Disclaimer**:
+   **Synthetic mobility trajectory overlap; not indicative of commercial revenue cannibalization.** The calculated $38.29\%$ multi-store metric indicates physical co-presence across synthetic paths; exploratory spatial intelligence for hypothetical retail locations cannot measure revenue erosion or customer switching.
 4. **Planar Displacement vs. Street Network Isochrones**:
    Catchment buffers are modeled as regular 32-sided polygons approximating 500-metre circles in UTM Zone 43N (`EPSG:32643`). Street network routing, barriers, and pedestrian walking isochrones are planned future extensions.
 5. **Operating Window Assumption**:

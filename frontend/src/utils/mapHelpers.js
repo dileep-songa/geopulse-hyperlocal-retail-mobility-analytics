@@ -32,7 +32,7 @@ export const GEOPULSE_FILTER_TO_LAYER_ID = {
 
 export const GEOPULSE_H3_DATASET_META = {
   id: 'h3_hourly_activity',
-  label: 'Week 4 3D H3 Mobility Hexagons',
+  label: 'GeoPulse — Hourly H3 Mobility Hexagons',
 };
 
 export const GEOPULSE_H3_LAYER_ID = 'h3_3d_layer';
@@ -49,12 +49,12 @@ const DEFAULT_LAYER_VISIBILITY = {
 };
 
 // Directional SVG label offsets calibrated around Bengaluru Indiranagar corridor pins
-// so adjacent markers (notably STORE_B & STORE_D) and transition arcs do not overlap labels.
+// so adjacent markers (notably STORE_B & STORE_D), lens area tags, and transition arcs stay separated.
 export const STORE_SVG_LABEL_LAYOUT = {
-  STORE_A: { dx: 0, dy: -32, position: 'above' },
-  STORE_B: { dx: 0, dy: 28, position: 'below' },
-  STORE_C: { dx: 0, dy: -32, position: 'above' },
-  STORE_D: { dx: 0, dy: -32, position: 'above' },
+  STORE_A: { dx: -18, dy: -36, position: 'above' },
+  STORE_B: { dx: 0, dy: 30, position: 'below' },
+  STORE_C: { dx: 14, dy: -36, position: 'above' },
+  STORE_D: { dx: 0, dy: -40, position: 'above' },
 };
 
 const DEFAULT_SVG_LABEL_LAYOUT = { dx: 0, dy: -32, position: 'above' };
@@ -311,7 +311,7 @@ export function buildH3DatasetEntry(h3Rows, processRowObjectFn, templateRow = nu
 /**
  * Build processed Kepler.gl dataset entries for all 5 layers, preserving field
  * definitions even when a store filter yields 0 features, and optionally
- * appending the Week 4 H3 hourly activity table when H3 options are provided.
+ * appending the H3 hourly activity table when H3 options are provided.
  */
 export function buildKeplerDatasetEntries(
   keplerDatasets,
@@ -426,26 +426,30 @@ export function buildKeplerMapConfig({
 
   const h3TooltipFields = [
     { name: 'hex_id', format: null },
-    { name: 'h3_resolution', format: null },
     { name: 'hour_label_ist', format: null },
-    { name: 'local_date', format: null },
     { name: 'total_pings', format: null },
     { name: 'distinct_devices', format: null },
     { name: 'movement_summary', format: null },
-    { name: 'non_vehicular_share_display', format: null },
-    { name: 'stationary_dwell_ratio_display', format: null },
-    { name: 'catchment_status_display', format: null },
-    { name: 'serving_stores_display', format: null },
   ];
 
   const resolvedPitch = pitch !== null && pitch !== undefined ? pitch : includeH3Layer ? 45 : 15;
   const resolvedBearing = bearing !== null && bearing !== undefined ? bearing : includeH3Layer ? 12 : 0;
+
+  const layerOrder = [
+    GEOPULSE_LAYER_IDS.stores,
+    GEOPULSE_LAYER_IDS.transitions,
+    ...(includeH3Layer ? [GEOPULSE_H3_LAYER_ID] : []),
+    GEOPULSE_LAYER_IDS.overlap_lens,
+    GEOPULSE_LAYER_IDS.mobility_observations,
+    GEOPULSE_LAYER_IDS.catchments,
+  ];
 
   return {
     version: 'v1',
     config: {
       visState: {
         filters: [],
+        layerOrder,
         interactionConfig: {
           tooltip: {
             enabled: true,
@@ -455,28 +459,23 @@ export function buildKeplerMapConfig({
                 { name: 'store_name', format: null },
                 { name: 'store_id', format: null },
                 { name: 'catchment_radius_m', format: null },
-                { name: 'geometry_type', format: null },
               ],
               [GEOPULSE_DATASET_META.overlap_lens.id]: [
                 { name: 'pair_id', format: null },
                 { name: 'lens_intersection_area_m2', format: null },
                 { name: 'geometric_overlap_ratio', format: null },
                 { name: 'shared_unique_devices', format: null },
-                { name: 'total_shared_lens_pings', format: null },
               ],
               [GEOPULSE_DATASET_META.transitions.id]: [
                 { name: 'origin_store_name', format: null },
                 { name: 'destination_store_name', format: null },
                 { name: 'total_transitions', format: null },
                 { name: 'pctr_60m', format: null },
-                { name: 'median_transit_minutes', format: null },
-                { name: 'mean_transit_speed_mps', format: null },
               ],
               [GEOPULSE_DATASET_META.mobility_observations.id]: [
                 { name: 'store_name', format: null },
                 { name: 'store_id', format: null },
                 { name: 'distinct_devices_store', format: null },
-                { name: 'total_pings_store', format: null },
               ],
               ...(includeH3Layer
                 ? {
@@ -484,6 +483,9 @@ export function buildKeplerMapConfig({
                   }
                 : {}),
             },
+          },
+          coordinate: {
+            enabled: false,
           },
         },
         // Store markers + permanent text labels stay first in layerOrder (topmost in deck.gl)
@@ -494,17 +496,29 @@ export function buildKeplerMapConfig({
             config: {
               dataId: GEOPULSE_DATASET_META.stores.id,
               label: GEOPULSE_DATASET_META.stores.label,
-              color: [220, 38, 38],
+              color: [20, 184, 166],
               columnMode: 'geojson',
               columns: { geojson: '_geojson' },
               isVisible: true,
               visConfig: {
-                radius: 13,
+                radius: 18,
                 fixedRadius: false,
-                opacity: 0.98,
+                opacity: 1.0,
                 outline: true,
-                thickness: 2.5,
-                strokeColor: [255, 255, 255],
+                thickness: 2,
+                strokeColor: [248, 250, 252],
+                colorRange: {
+                  name: 'GeoPulse Store Palette',
+                  type: 'qualitative',
+                  category: 'Custom',
+                  colors: ['#2563EB', '#DC2626', '#16A34A', '#D97706'],
+                  colorMap: {
+                    STORE_A: '#2563EB',
+                    STORE_B: '#DC2626',
+                    STORE_C: '#16A34A',
+                    STORE_D: '#D97706',
+                  },
+                },
                 filled: true,
                 allowHover: true,
               },
@@ -512,28 +526,51 @@ export function buildKeplerMapConfig({
                 {
                   field: { name: 'store_id', type: 'string' },
                   color: [248, 250, 252],
-                  size: 13,
-                  offset: [0, 0],
+                  size: 16,
+                  offset: [0, -12],
                   anchor: 'middle',
                   alignment: 'top',
-                  outlineWidth: 2,
-                  outlineColor: [15, 23, 42, 255],
+                  outlineWidth: 0,
+                  outlineColor: [6, 11, 20, 255],
                   background: true,
-                  backgroundColor: [15, 23, 42, 235],
+                  backgroundColor: [6, 11, 20, 245],
                 },
                 {
                   field: { name: 'store_name', type: 'string' },
-                  color: [226, 232, 240],
-                  size: 11,
-                  offset: [0, 0],
-                  anchor: 'middle',
-                  alignment: 'bottom',
-                  outlineWidth: 2,
-                  outlineColor: [15, 23, 42, 255],
+                  color: [248, 250, 252],
+                  size: 13,
+                  offset: [12, 0],
+                  anchor: 'start',
+                  alignment: 'center',
+                  outlineWidth: 0,
+                  outlineColor: [6, 11, 20, 255],
                   background: true,
-                  backgroundColor: [15, 23, 42, 220],
+                  backgroundColor: [6, 11, 20, 245],
                 },
               ],
+            },
+            visualChannels: {
+              colorField: { name: 'store_id', type: 'string' },
+              colorScale: 'ordinal',
+            },
+          },
+          {
+            id: GEOPULSE_LAYER_IDS.transitions,
+            type: 'geojson',
+            config: {
+              dataId: GEOPULSE_DATASET_META.transitions.id,
+              label: GEOPULSE_DATASET_META.transitions.label,
+              color: [245, 158, 11],
+              columns: { geojson: '_geojson' },
+              isVisible: Boolean(vis.transitions),
+              visConfig: {
+                opacity: 0.90,
+                strokeOpacity: 0.92,
+                thickness: 2.5,
+                strokeColor: [251, 191, 36],
+                filled: false,
+                stroked: true,
+              },
             },
           },
           ...(includeH3Layer
@@ -547,23 +584,23 @@ export function buildKeplerMapConfig({
                     columns: { hex_id: 'hex_id' },
                     isVisible: Boolean(vis.h3Hexagons),
                     visConfig: {
-                      opacity: 0.8,
+                      opacity: 0.26,
                       colorRange: {
                         name: 'GeoPulse Sequential Teal-Amber',
                         type: 'sequential',
                         category: 'Uber',
                         colors: ['#0F766E', '#14B8A6', '#22D3EE', '#FACC15', '#F97316', '#EF4444'],
                       },
-                      coverage: 0.88,
+                      coverage: 0.94,
                       enable3d: true,
-                      sizeRange: [0, 500],
+                      sizeRange: [0, 4],
                       coverageRange: [0, 1],
                       elevationScale: getH3ElevationScale(h3Resolution),
                       filled: true,
                       outline: true,
-                      strokeOpacity: 0.45,
+                      strokeOpacity: 0.55,
                       thickness: 1,
-                      strokeColor: [148, 163, 184],
+                      strokeColor: [15, 23, 42],
                     },
                   },
                   visualChannels: {
@@ -575,6 +612,25 @@ export function buildKeplerMapConfig({
                 },
               ]
             : []),
+          {
+            id: GEOPULSE_LAYER_IDS.overlap_lens,
+            type: 'geojson',
+            config: {
+              dataId: GEOPULSE_DATASET_META.overlap_lens.id,
+              label: GEOPULSE_DATASET_META.overlap_lens.label,
+              color: [217, 70, 239],
+              columns: { geojson: '_geojson' },
+              isVisible: Boolean(vis.overlapLens),
+              visConfig: {
+                opacity: 0.66,
+                strokeOpacity: 1.0,
+                thickness: 3.5,
+                strokeColor: [240, 171, 252],
+                filled: true,
+                stroked: true,
+              },
+            },
+          },
           {
             id: GEOPULSE_LAYER_IDS.mobility_observations,
             type: 'geojson',
@@ -596,56 +652,20 @@ export function buildKeplerMapConfig({
             },
           },
           {
-            id: GEOPULSE_LAYER_IDS.transitions,
-            type: 'geojson',
-            config: {
-              dataId: GEOPULSE_DATASET_META.transitions.id,
-              label: GEOPULSE_DATASET_META.transitions.label,
-              color: [245, 158, 11],
-              columns: { geojson: '_geojson' },
-              isVisible: Boolean(vis.transitions),
-              visConfig: {
-                opacity: 0.78,
-                thickness: 3,
-                strokeColor: [245, 158, 11],
-                stroked: true,
-              },
-            },
-          },
-          {
-            id: GEOPULSE_LAYER_IDS.overlap_lens,
-            type: 'geojson',
-            config: {
-              dataId: GEOPULSE_DATASET_META.overlap_lens.id,
-              label: GEOPULSE_DATASET_META.overlap_lens.label,
-              color: [16, 185, 129],
-              columns: { geojson: '_geojson' },
-              isVisible: Boolean(vis.overlapLens),
-              visConfig: {
-                opacity: 0.45,
-                strokeOpacity: 0.95,
-                thickness: 2.5,
-                strokeColor: [52, 211, 153],
-                filled: true,
-                stroked: true,
-              },
-            },
-          },
-          {
             id: GEOPULSE_LAYER_IDS.catchments,
             type: 'geojson',
             config: {
               dataId: GEOPULSE_DATASET_META.catchments.id,
               label: GEOPULSE_DATASET_META.catchments.label,
-              color: [59, 130, 246],
+              color: [56, 189, 248],
               columns: { geojson: '_geojson' },
               isVisible: Boolean(vis.catchments),
               visConfig: {
-                opacity: 0.22,
-                strokeOpacity: 0.85,
+                opacity: 0.04,
+                strokeOpacity: 0.82,
                 thickness: 2,
-                strokeColor: [37, 99, 235],
-                filled: true,
+                strokeColor: [56, 189, 248],
+                filled: false,
                 stroked: true,
               },
             },
@@ -753,4 +773,141 @@ export function computeResponsiveMapSize(
   }
 
   return { width: nextWidth, height: rawHeight };
+}
+
+/**
+ * Position a compact floating hover card within the rendered map viewport,
+ * offsetting away from the pointer and flipping at right/bottom edges.
+ */
+export function computeFloatingTooltipPosition(
+  mousePos,
+  canvasSize,
+  cardSize = { width: 228, height: 112 }
+) {
+  const x = Number(mousePos?.x ?? 0);
+  const y = Number(mousePos?.y ?? 0);
+  const containerW = Math.max(260, Number(canvasSize?.width ?? 800));
+  const containerH = Math.max(220, Number(canvasSize?.height ?? 520));
+  const cardW = Number(cardSize?.width ?? 228);
+  const cardH = Number(cardSize?.height ?? 112);
+  const margin = 12;
+  const offset = 14;
+
+  const fitsRight = x + offset + cardW <= containerW - margin;
+  const left = fitsRight
+    ? x + offset
+    : Math.max(margin, Math.min(x - offset - cardW, containerW - cardW - margin));
+
+  const fitsBelow = y + offset + cardH <= containerH - margin;
+  const top = fitsBelow
+    ? y + offset
+    : Math.max(margin, Math.min(y - offset - cardH, containerH - cardH - margin));
+
+  return { left: Math.round(left), top: Math.round(top) };
+}
+
+function extractKeplerRecord(clicked, visDatasets) {
+  const obj = clicked?.object;
+  if (!obj && (clicked?.index == null || clicked.index < 0)) {
+    return null;
+  }
+
+  const record = {};
+  if (obj?.properties && typeof obj.properties === 'object') {
+    Object.assign(record, obj.properties);
+  }
+
+  const dataId = clicked?.layer?.config?.dataId;
+  const dataset = dataId ? visDatasets?.[dataId] : null;
+  const rowIdx =
+    typeof obj?._rowIndex === 'number'
+      ? obj._rowIndex
+      : typeof obj?.index === 'number'
+        ? obj.index
+        : typeof clicked?.index === 'number'
+          ? clicked.index
+          : null;
+
+  if (dataset?.dataContainer && dataset?.fields && Number.isInteger(rowIdx) && rowIdx >= 0) {
+    for (let i = 0; i < dataset.fields.length; i += 1) {
+      const field = dataset.fields[i];
+      if (!field?.name) continue;
+      const val = dataset.dataContainer.valueAt(rowIdx, i);
+      if (field.name === '_geojson' && val && typeof val === 'object' && val.properties) {
+        Object.assign(record, val.properties);
+      } else if (val !== undefined) {
+        record[field.name] = val;
+      }
+    }
+  } else if (obj && typeof obj === 'object' && !obj.properties) {
+    for (const [k, v] of Object.entries(obj)) {
+      if (k !== '_geojson' && typeof v !== 'function') {
+        record[k] = v;
+      }
+    }
+  }
+
+  return Object.keys(record).length > 0 ? record : null;
+}
+
+/**
+ * Normalize a clicked Kepler.gl PickInfo object into the shared GeoPulse
+ * feature-inspector shape ({ type, id, data }).
+ */
+export function extractKeplerClickedDetails(
+  clicked,
+  visDatasets = null,
+  { stores = [], cannibalizationData = [], h3Rows = [] } = {}
+) {
+  if (!clicked || !clicked.picked || !clicked.layer) {
+    return null;
+  }
+  const dataId = clicked.layer.config?.dataId;
+  const record = extractKeplerRecord(clicked, visDatasets);
+  if (!record) {
+    return null;
+  }
+
+  if (
+    dataId === GEOPULSE_DATASET_META.stores.id ||
+    dataId === GEOPULSE_DATASET_META.catchments.id ||
+    dataId === GEOPULSE_DATASET_META.mobility_observations.id
+  ) {
+    const storeId = record.store_id;
+    const storeObj = stores.find((s) => s.store_id === storeId) || record;
+    const cRow = (cannibalizationData || []).find((c) => c.store_id === storeId) || null;
+    return {
+      type: 'store',
+      id: storeId || storeObj.store_name || 'store',
+      isStoreMarker: dataId === GEOPULSE_DATASET_META.stores.id,
+      data: { ...storeObj, ...(cRow || {}), ...record },
+    };
+  }
+
+  if (dataId === GEOPULSE_H3_DATASET_META.id) {
+    const matchedRow = (h3Rows || []).find((r) => r.hex_id === record.hex_id) || {};
+    return {
+      type: 'h3',
+      id: record.hex_id || matchedRow.hex_id || 'h3',
+      data: { ...matchedRow, ...record },
+    };
+  }
+
+  if (dataId === GEOPULSE_DATASET_META.transitions.id) {
+    return {
+      type: 'transition',
+      id: `${record.origin_store_id || ''}_${record.destination_store_id || ''}`,
+      data: record,
+    };
+  }
+
+  if (dataId === GEOPULSE_DATASET_META.overlap_lens.id) {
+    return {
+      type: 'lens',
+      id: record.pair_id || `${record.store_a || ''}_${record.store_b || ''}`,
+      data: record,
+    };
+  }
+
+  return null;
 }

@@ -1,13 +1,15 @@
-import React, { useState, useMemo } from 'react';
-import { ZoomIn, ZoomOut, RotateCcw, Info, Compass } from 'lucide-react';
+import React, { useEffect, useState, useMemo } from 'react';
+import { ZoomIn, ZoomOut, RotateCcw, Info, Compass, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   getTransitionStoreNames,
   getVisibleOverlapLenses,
   getStoreLabelPlacement,
   getStoreLabelDisplay,
   getStoreTooltipDetails,
+  computeFloatingTooltipPosition,
 } from '../utils/mapHelpers.js';
 import { getH3BoundaryLngLat } from '../utils/h3Helpers.js';
+import { CorridorSitesBar, MapDetailInspector } from './MapFeatureInspector';
 
 const H3_SEQ_COLORS = ['#0F766E', '#14B8A6', '#22D3EE', '#FACC15', '#F97316', '#EF4444'];
 
@@ -20,12 +22,12 @@ function pickH3Color(totalPings, maxPings) {
   return H3_SEQ_COLORS[idx];
 }
 
-// Study area geodetic bounding box (Bengaluru Indiranagar corridor; encloses canonical bounds & all four 500 m catchments)
+// Canonical study area geodetic bounding box (Indiranagar, Bengaluru; EPSG:4326)
 const BBOX = {
   minLon: 77.625,
   maxLon: 77.655,
   minLat: 12.965,
-  maxLat: 12.992,
+  maxLat: 12.990,
 };
 
 // Compute 32-gon vertices approximating 500m radius buffer for SVG preview only
@@ -58,7 +60,21 @@ export default function KeplerMap({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [hoveredEntity, setHoveredEntity] = useState(null);
+  const [inspectedEntity, setInspectedEntity] = useState(null);
+  const [legendExpanded, setLegendExpanded] = useState(false);
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+  const [canvasSize, setCanvasSize] = useState({ width: 800, height: 520 });
+
+  useEffect(() => {
+    if (!inspectedEntity) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setInspectedEntity(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [inspectedEntity]);
 
   // Map canvas dimensions
   const width = 800;
@@ -128,64 +144,74 @@ export default function KeplerMap({
   const handleMouseMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     setMousePos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    if (rect.width > 0 && rect.height > 0) {
+      setCanvasSize({ width: rect.width, height: rect.height });
+    }
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden relative shadow-2xl flex flex-col">
+    <div className="gp-panel border border-slate-800 rounded-xl overflow-hidden relative shadow-lg flex flex-col">
       {/* Top Map Toolbar */}
-      <div className="bg-slate-950/80 border-b border-slate-800/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs backdrop-blur-md z-10">
+      <div className="bg-slate-950/80 border-b border-slate-800/80 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs backdrop-blur-md z-10">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-white text-sm flex items-center gap-1.5">
-            <Compass className="w-4 h-4 text-blue-400" />
+          <span className="font-semibold text-white text-xs sm:text-sm flex items-center gap-1.5">
+            <Compass className="w-4 h-4 text-cyan-300" />
             SVG Vector Topology Fallback (Visualization Approximation)
           </span>
-          <span className="text-xs bg-slate-800 border border-slate-700 px-2 py-0.5 rounded text-slate-300 font-medium">
+          <span className="text-[11px] bg-slate-900 border border-slate-700/80 px-2 py-0.5 rounded text-slate-300 font-medium">
             EPSG:4326 Visualization Approximation
           </span>
         </div>
 
         {/* View Controls */}
         <div className="flex items-center gap-1.5">
-          {selectedStore !== null && (
-            <button
-              type="button"
-              onClick={() => onSelectStore(null)}
-              className="px-2.5 py-1 rounded bg-blue-600 text-white text-xs font-medium mr-1"
-              title="Reset Store Filter"
-            >
-              All 4 Stores
-            </button>
-          )}
+          <span className="text-[11px] bg-slate-900 border border-slate-700/80 px-2 py-0.5 rounded text-slate-200 font-medium">
+            {selectedStore ? `Focus: ${selectedStore}` : 'Focus: All 4 Stores'}
+          </span>
           <button
+            type="button"
             onClick={() => setZoom((z) => Math.min(z + 0.25, 2.5))}
             className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
             title="Zoom In"
+            aria-label="Zoom In"
           >
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
           <button
+            type="button"
             onClick={() => setZoom((z) => Math.max(z - 0.25, 0.75))}
             className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
             title="Zoom Out"
+            aria-label="Zoom Out"
           >
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
           <button
+            type="button"
             onClick={() => {
               setZoom(1);
               setPan({ x: 0, y: 0 });
             }}
             className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
             title="Reset View"
+            aria-label="Reset View"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
+      {/* Store Legend & Quick Focus Strip (shared with Kepler view) */}
+      <CorridorSitesBar
+        stores={stores}
+        selectedStore={selectedStore}
+        onSelectStore={onSelectStore}
+      />
+
       {/* SVG Geospatial Canvas */}
       <div
-        className="relative bg-slate-950 overflow-hidden cursor-crosshair flex-1 min-h-[460px]"
+        className="relative w-full bg-slate-950 overflow-hidden cursor-default"
+        style={{ height: 'clamp(420px, 56vh, 560px)', minHeight: '420px' }}
         onMouseMove={handleMouseMove}
         onMouseLeave={() => setHoveredEntity(null)}
       >
@@ -193,6 +219,7 @@ export default function KeplerMap({
           viewBox={`0 0 ${width} ${height}`}
           className="w-full h-full select-none"
           style={{
+            maxHeight: '100%',
             transform: `scale(${zoom}) translate(${pan.x}px, ${pan.y}px)`,
             transformOrigin: 'center center',
             transition: 'transform 0.15s ease-out',
@@ -224,8 +251,13 @@ export default function KeplerMap({
             </filter>
           </defs>
 
-          {/* Background Grid */}
-          <rect width="100%" height="100%" fill="url(#grid)" />
+          {/* Background Grid (click empty canvas to close feature inspector) */}
+          <rect
+            width="100%"
+            height="100%"
+            fill="url(#grid)"
+            onClick={() => setInspectedEntity(null)}
+          />
 
           {/* Geographic Coordinates Axis Reference */}
           <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} stroke="#334155" strokeDasharray="3 3" />
@@ -235,47 +267,66 @@ export default function KeplerMap({
           {layerVisibility.catchments &&
             storePolygons.map((s) => {
               const isSelected = selectedStore === s.store_id || selectedStore === null;
+              const isActiveFocus = selectedStore === s.store_id;
               const isHovered = hoveredEntity?.type === 'store' && hoveredEntity.id === s.store_id;
+              const storePayload = { ...s, ...(cannibMap[s.store_id] || {}) };
 
               return (
                 <path
                   key={`catchment_${s.store_id}`}
                   d={s.svgPath}
                   fill={s.color}
-                  fillOpacity={isSelected ? (isHovered ? 0.35 : 0.20) : 0.06}
+                  fillOpacity={isSelected ? (isHovered ? 0.14 : 0.05) : 0.02}
                   stroke={s.color}
-                  strokeWidth={isSelected ? (isHovered ? 2.5 : 1.75) : 0.75}
+                  strokeWidth={isSelected ? (isHovered || isActiveFocus ? 2.5 : 1.75) : 0.75}
                   strokeDasharray="4 2"
+                  cursor="pointer"
                   className="transition-all duration-200 cursor-pointer"
-                  onClick={() => onSelectStore(selectedStore === s.store_id ? null : s.store_id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const nextStore = isActiveFocus ? null : s.store_id;
+                    onSelectStore(nextStore);
+                    setInspectedEntity(nextStore ? { type: 'store', id: s.store_id, data: storePayload } : null);
+                  }}
                   onMouseEnter={() =>
                     setHoveredEntity({
                       type: 'store',
                       id: s.store_id,
-                      data: { ...s, ...(cannibMap[s.store_id] || {}) },
+                      data: storePayload,
                     })
                   }
+                  onMouseLeave={() => setHoveredEntity(null)}
                 />
               );
             })}
 
-          {/* 1B. Week 4 H3 Activity Hexagons (rendered above catchment fills so inside-catchment hover works) */}
+          {/* 1B. H3 Activity Hexagons (rendered above catchment fills so inside-catchment hover works) */}
           {h3SvgPolygons.length > 0 && (
             <g data-layer="svg-h3-layer">
               {h3SvgPolygons.map((cell) => {
                 const isEmpty = cell.total_pings === 0;
                 const isHovered = hoveredEntity?.type === 'h3' && hoveredEntity.id === cell.hex_id;
+                const isInspected = inspectedEntity?.type === 'h3' && inspectedEntity.id === cell.hex_id;
                 return (
                   <path
                     key={`svg_h3_${cell.hex_id}`}
                     data-h3-hex={cell.hex_id}
                     d={cell.svgPath}
                     fill={cell.fillColor}
-                    fillOpacity={isEmpty ? 0 : isHovered ? 0.85 : 0.56}
-                    stroke={isHovered ? '#f8fafc' : isEmpty ? '#334155' : '#94a3b8'}
-                    strokeWidth={isHovered ? 1.75 : 0.75}
+                    fillOpacity={isEmpty ? 0 : isHovered || isInspected ? 0.85 : 0.56}
+                    stroke={isInspected ? '#22d3ee' : isHovered ? '#f8fafc' : isEmpty ? '#334155' : '#94a3b8'}
+                    strokeWidth={isInspected ? 2.25 : isHovered ? 1.75 : 0.75}
                     strokeDasharray={isEmpty ? '2 2' : undefined}
+                    cursor="pointer"
                     className="cursor-pointer transition-opacity duration-150"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setInspectedEntity({
+                        type: 'h3',
+                        id: cell.hex_id,
+                        data: cell,
+                      });
+                    }}
                     onMouseEnter={() =>
                       setHoveredEntity({
                         type: 'h3',
@@ -283,6 +334,7 @@ export default function KeplerMap({
                         data: cell,
                       })
                     }
+                    onMouseLeave={() => setHoveredEntity(null)}
                   />
                 );
               })}
@@ -317,23 +369,36 @@ export default function KeplerMap({
 
               const pathD = `M ${x1} ${y1} Q ${mx} ${my} ${x2} ${y2}`;
 
+              const transKey = `${t.origin_store_id}_${t.destination_store_id}`;
+              const isInspected = inspectedEntity?.type === 'transition' && inspectedEntity.id === transKey;
+
               return (
-                <g key={`trans_${t.origin_store_id}_${t.destination_store_id}`}>
+                <g key={`trans_${transKey}`}>
                   <path
                     d={pathD}
                     fill="none"
-                    stroke="#f59e0b"
-                    strokeWidth={Math.max(1.5, Math.min(t.total_transitions * 0.18, 4.5))}
-                    strokeOpacity={0.7}
+                    stroke={isInspected ? '#fde68a' : '#f59e0b'}
+                    strokeWidth={Math.max(1.5, Math.min(t.total_transitions * 0.18, 4.5)) + (isInspected ? 1.5 : 0)}
+                    strokeOpacity={isInspected ? 1 : 0.7}
                     markerEnd="url(#arrow)"
+                    cursor="pointer"
                     className="hover:stroke-amber-300 hover:stroke-opacity-100 cursor-pointer transition-colors"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setInspectedEntity({
+                        type: 'transition',
+                        id: transKey,
+                        data: t,
+                      });
+                    }}
                     onMouseEnter={() =>
                       setHoveredEntity({
                         type: 'transition',
-                        id: `${t.origin_store_id}_${t.destination_store_id}`,
+                        id: transKey,
                         data: t,
                       })
                     }
+                    onMouseLeave={() => setHoveredEntity(null)}
                   />
                 </g>
               );
@@ -356,17 +421,27 @@ export default function KeplerMap({
                 const cx = centroidPts.reduce((acc, pt) => acc + pt[0], 0) / centroidPts.length;
                 const cy = centroidPts.reduce((acc, pt) => acc + pt[1], 0) / centroidPts.length;
                 const isHovered = hoveredEntity?.type === 'lens' && hoveredEntity.id === lens.id;
+                const isInspected = inspectedEntity?.type === 'lens' && inspectedEntity.id === lens.id;
 
                 return (
                   <g key={lens.id} data-lens-id={lens.id}>
                     <path
                       d={lensPath}
                       fill="#10b981"
-                      fillOpacity={isHovered ? 0.55 : 0.35}
-                      stroke="#34d399"
-                      strokeWidth={isHovered ? 2.5 : 1.75}
+                      fillOpacity={isHovered || isInspected ? 0.55 : 0.35}
+                      stroke={isInspected ? '#a7f3d0' : '#34d399'}
+                      strokeWidth={isHovered || isInspected ? 2.5 : 1.75}
                       strokeDasharray="2 2"
+                      cursor="pointer"
                       className="cursor-pointer transition-all duration-150"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setInspectedEntity({
+                          type: 'lens',
+                          id: lens.id,
+                          data: lens.properties,
+                        });
+                      }}
                       onMouseEnter={() =>
                         setHoveredEntity({
                           type: 'lens',
@@ -374,6 +449,7 @@ export default function KeplerMap({
                           data: lens.properties,
                         })
                       }
+                      onMouseLeave={() => setHoveredEntity(null)}
                     />
                     <text
                       x={cx}
@@ -407,27 +483,39 @@ export default function KeplerMap({
             const { storeId, storeName } = getStoreLabelDisplay(s);
             const pillW = Math.max(122, storeName.length * 6.8 + 20);
             const pillH = 31;
-            const labelCenterX = x + placement.dx;
-            const labelCenterY = y + placement.dy;
-            const pillX = labelCenterX - pillW / 2;
-            const pillY =
+            const labelCenterX = Math.max(
+              pillW / 2 + 8,
+              Math.min(width - pillW / 2 - 8, x + placement.dx)
+            );
+            const rawPillY =
               placement.position === 'below'
-                ? labelCenterY - 4
-                : labelCenterY - pillH + 10;
+                ? y + placement.dy - 4
+                : y + placement.dy - pillH + 10;
+            const pillX = labelCenterX - pillW / 2;
+            const pillY = Math.max(8, Math.min(height - pillH - 8, rawPillY));
+
+            const pinData = { ...s, ...(cMeta || {}) };
 
             return (
               <g
                 key={`pin_${s.store_id}`}
+                cursor="pointer"
                 className="cursor-pointer"
                 opacity={isSelected ? 1 : 0.6}
-                onClick={() => onSelectStore(isActiveFocus ? null : s.store_id)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const nextStore = isActiveFocus ? null : s.store_id;
+                  onSelectStore(nextStore);
+                  setInspectedEntity(nextStore ? { type: 'store', id: s.store_id, data: pinData } : null);
+                }}
                 onMouseEnter={() =>
                   setHoveredEntity({
                     type: 'store',
                     id: s.store_id,
-                    data: { ...s, ...(cMeta || {}) },
+                    data: pinData,
                   })
                 }
+                onMouseLeave={() => setHoveredEntity(null)}
               >
                 {/* Outer focus ring / halo */}
                 <circle
@@ -503,237 +591,195 @@ export default function KeplerMap({
           })}
         </svg>
 
-        {/* Floating Tooltip */}
-        {hoveredEntity && (
-          <div
-            className="absolute z-20 pointer-events-none bg-slate-900/95 border border-slate-700/80 rounded-lg p-3 text-xs shadow-xl backdrop-blur-sm max-w-xs transition-opacity duration-150"
-            style={{
-              left: Math.min(mousePos.x + 15, width - 240),
-              top: Math.max(mousePos.y - 80, 10),
-            }}
-          >
-            {hoveredEntity.type === 'store' && (() => {
-              const details = getStoreTooltipDetails(hoveredEntity.data);
-              if (!details) return null;
-              return (
-              <div>
-                <div className="flex items-center gap-2 border-b border-slate-800 pb-1.5 mb-1.5">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full inline-block"
-                    style={{ backgroundColor: details.color }}
-                  />
-                  <span className="font-bold text-white">{details.storeName}</span>
-                  <span className="font-mono text-slate-400">({details.storeId})</span>
-                </div>
-                <div className="space-y-1 text-slate-300">
-                  {details.visitorCount != null && (
-                    <div className="flex justify-between gap-4">
-                      <span className="text-slate-400">Visitors (Devices):</span>
-                      <span className="font-mono font-semibold text-blue-400">
-                        {details.visitorCount.toLocaleString()}
+        {/* Concise Edge-Aware Floating Hover Pill */}
+        {hoveredEntity && (() => {
+          const tooltipPos = computeFloatingTooltipPosition(mousePos, canvasSize, {
+            width: 228,
+            height: 96,
+          });
+          return (
+            <div
+              className="absolute z-20 pointer-events-none bg-slate-900/95 border border-slate-700/80 rounded-lg px-2.5 py-2 text-[11px] shadow-xl backdrop-blur-sm max-w-[230px] transition-opacity duration-150"
+              style={{
+                left: tooltipPos.left,
+                top: tooltipPos.top,
+              }}
+            >
+              {hoveredEntity.type === 'store' && (() => {
+                const details = getStoreTooltipDetails(hoveredEntity.data);
+                if (!details) return null;
+                return (
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 border-b border-slate-800 pb-1">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0 inline-block"
+                        style={{ backgroundColor: details.color }}
+                      />
+                      <span className="font-semibold text-white truncate">{details.storeName}</span>
+                      <span className="font-mono text-[10px] text-slate-400">({details.storeId})</span>
+                    </div>
+                    <div className="space-y-0.5 text-slate-300 tabular-nums">
+                      {details.visitorCount != null && (
+                        <div className="flex justify-between gap-3">
+                          <span className="text-slate-400">Unique Devices</span>
+                          <span className="font-mono font-semibold text-cyan-300">
+                            {details.visitorCount.toLocaleString()}
+                          </span>
+                        </div>
+                      )}
+                      {details.multiVisitPct != null && (
+                        <div className="flex justify-between gap-3">
+                          <span className="text-slate-400">Multi-Store Rate</span>
+                          <span className="font-mono font-semibold text-teal-300">
+                            {Number(details.multiVisitPct).toFixed(2)}%
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-slate-400 pt-0.5">
+                      Click pin to inspect &amp; filter
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {hoveredEntity.type === 'transition' && (() => {
+                const { originStoreName, destinationStoreName } = getTransitionStoreNames(hoveredEntity.data);
+                return (
+                  <div className="space-y-1">
+                    <div className="font-semibold text-amber-300 border-b border-slate-800 pb-1 truncate">
+                      {originStoreName} → {destinationStoreName}
+                    </div>
+                    <div className="space-y-0.5 text-slate-300 tabular-nums">
+                      <div className="flex justify-between gap-3">
+                        <span className="text-slate-400">Transitions</span>
+                        <span className="font-mono font-semibold text-white">
+                          {hoveredEntity.data.total_transitions}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span className="text-slate-400">60m PCTR</span>
+                        <span className="font-mono font-semibold text-emerald-400">
+                          {hoveredEntity.data.pctr_60m != null
+                            ? `${(hoveredEntity.data.pctr_60m * 100).toFixed(2)}%`
+                            : '—'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-[10px] text-slate-400 pt-0.5">
+                      Click corridor for full telemetry
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {hoveredEntity.type === 'lens' && (
+                <div className="space-y-1">
+                  <div className="font-semibold text-emerald-400 border-b border-slate-800 pb-1">
+                    Overlap Lens: {hoveredEntity.data.pair_id}
+                  </div>
+                  <div className="space-y-0.5 text-slate-300 tabular-nums">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-slate-400">Lens Area</span>
+                      <span className="font-mono font-semibold text-emerald-400">
+                        {hoveredEntity.data.lens_intersection_area_m2?.toLocaleString()} m²
                       </span>
                     </div>
-                  )}
-                  {details.catchmentRadiusM != null && (
-                    <div className="flex justify-between gap-4">
-                      <span className="text-slate-400">Catchment Radius:</span>
-                      <span className="font-mono font-semibold text-slate-200">
-                        {details.catchmentRadiusM.toLocaleString()} m
-                      </span>
-                    </div>
-                  )}
-                  {details.totalPings != null && (
-                    <div className="flex justify-between gap-4">
-                      <span className="text-slate-400">Total Pings:</span>
-                      <span className="font-mono font-semibold text-white">
-                        {details.totalPings.toLocaleString()}
-                      </span>
-                    </div>
-                  )}
-                  {details.exclusiveDevices != null && (
-                    <div className="flex justify-between gap-4">
-                      <span className="text-slate-400">Exclusive Devices:</span>
-                      <span className="font-mono font-semibold text-purple-400">
-                        {details.exclusiveDevices}
-                      </span>
-                    </div>
-                  )}
-                  {details.multiStoreVisitors != null && (
-                    <div className="flex justify-between gap-4">
-                      <span className="text-slate-400">Multi-Store Visitors:</span>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-slate-400">Shared Devices</span>
                       <span className="font-mono font-semibold text-amber-400">
-                        {details.multiStoreVisitors}
+                        {hoveredEntity.data.shared_unique_devices}
                       </span>
                     </div>
-                  )}
-                  {details.multiVisitPct != null && (
-                    <div className="flex justify-between gap-4 border-t border-slate-800 pt-1 mt-1">
-                      <span className="text-slate-400">Multi-Store Rate:</span>
-                      <span className="font-mono font-bold text-emerald-400">
-                        {details.multiVisitPct}%
+                  </div>
+                  <div className="text-[10px] text-slate-400 pt-0.5">
+                    Click lens for GOR &amp; ping breakdown
+                  </div>
+                </div>
+              )}
+
+              {hoveredEntity.type === 'h3' && (
+                <div className="space-y-1">
+                  <div className="font-semibold text-teal-400 border-b border-slate-800 pb-1 font-mono truncate">
+                    H3 Res {hoveredEntity.data.h3_resolution} · {hoveredEntity.data.hour_label_ist}
+                  </div>
+                  <div className="space-y-0.5 text-slate-300 tabular-nums">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-slate-400">Hex ID</span>
+                      <span className="font-mono text-cyan-300 truncate">
+                        {hoveredEntity.data.hex_id}
                       </span>
                     </div>
-                  )}
-                  {details.latitude != null && details.longitude != null && (
-                    <div className="text-[10px] text-slate-500 mt-1 font-mono">
-                      Coord: {details.latitude.toFixed(4)}°N, {details.longitude.toFixed(4)}°E
+                    <div className="flex justify-between gap-3">
+                      <span className="text-slate-400">Pings / Devices</span>
+                      <span className="font-mono font-semibold text-white">
+                        {hoveredEntity.data.total_pings} / {hoveredEntity.data.distinct_devices}
+                      </span>
                     </div>
-                  )}
+                  </div>
+                  <div className="text-[10px] text-slate-400 pt-0.5">
+                    Click hex cell for detailed metrics
+                  </div>
                 </div>
-              </div>
-              );
-            })()}
+              )}
+            </div>
+          );
+        })()}
 
-            {hoveredEntity.type === 'transition' && (() => {
-              const { originStoreName, destinationStoreName } = getTransitionStoreNames(hoveredEntity.data);
-              return (
-              <div>
-                <div className="font-bold text-amber-400 border-b border-slate-800 pb-1 mb-1.5 flex items-center gap-1.5">
-                  <span>
-                    {originStoreName} → {destinationStoreName}
-                  </span>
-                </div>
-                <div className="space-y-1 text-slate-300">
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Total Valid Transitions:</span>
-                    <span className="font-mono font-semibold text-white">
-                      {hoveredEntity.data.total_transitions}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">60-Min PCTR Rate:</span>
-                    <span className="font-mono font-semibold text-emerald-400">
-                      {hoveredEntity.data.pctr_60m != null
-                        ? `${(hoveredEntity.data.pctr_60m * 100).toFixed(2)}%`
-                        : "—"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Median Duration:</span>
-                    <span className="font-mono font-semibold text-slate-200">
-                      {hoveredEntity.data.median_transit_minutes != null
-                        ? `${hoveredEntity.data.median_transit_minutes} min`
-                        : "—"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Mean Speed:</span>
-                    <span className="font-mono font-semibold text-slate-200">
-                      {hoveredEntity.data.mean_transit_speed_mps != null
-                        ? `${hoveredEntity.data.mean_transit_speed_mps} m/s`
-                        : "—"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              );
-            })()}
+        {/* Docked Bottom-Right Detailed Feature Inspector (on click) */}
+        <MapDetailInspector
+          inspectedFeature={inspectedEntity}
+          selectedStore={selectedStore}
+          onSelectStore={onSelectStore}
+          onClose={() => setInspectedEntity(null)}
+        />
 
-            {hoveredEntity.type === 'lens' && (
-              <div>
-                <div className="font-bold text-emerald-400 border-b border-slate-800 pb-1 mb-1.5">
-                  Overlap Lens: {hoveredEntity.data.pair_id}
-                </div>
-                <div className="space-y-1 text-slate-300">
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Lens Area:</span>
-                    <span className="font-mono font-semibold text-emerald-400">
-                      {hoveredEntity.data.lens_intersection_area_m2?.toLocaleString()} m²
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">GOR:</span>
-                    <span className="font-mono font-semibold text-white">
-                      {hoveredEntity.data.geometric_overlap_ratio != null
-                        ? `${(hoveredEntity.data.geometric_overlap_ratio * 100).toFixed(2)}%`
-                        : "—"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Shared Devices:</span>
-                    <span className="font-mono font-semibold text-amber-400">
-                      {hoveredEntity.data.shared_unique_devices}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Lens Pings:</span>
-                    <span className="font-mono font-semibold text-slate-200">
-                      {hoveredEntity.data.total_shared_lens_pings}
-                    </span>
-                  </div>
-                </div>
-              </div>
+        {/* Compact Collapsible Map Legend (stays unobtrusive off central corridor) */}
+        <div className="absolute bottom-3 left-3 z-10 bg-slate-900/90 border border-slate-800/80 rounded-lg px-2.5 py-1.5 text-[10px] text-slate-200 backdrop-blur-md shadow-lg space-y-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+              <Info className="w-3 h-3 text-cyan-300 shrink-0" />
+              <span>Legend:</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-full border-2 border-white bg-blue-600 inline-block shrink-0" />
+              <span>Stores</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-3 h-2 rounded border border-blue-400/80 bg-blue-500/20 inline-block shrink-0" />
+              <span>500m</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-3 h-2 rounded border border-emerald-400/80 bg-emerald-500/30 inline-block shrink-0" />
+              <span>Overlap</span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-3 h-0.5 bg-amber-500 inline-block shrink-0" />
+              <span>Transit</span>
+            </span>
+            {layerVisibility?.h3Hexagons !== false && h3Slice && (
+              <span className="inline-flex items-center gap-1" data-legend-item="h3-cells">
+                <span className="w-3.5 h-2 rounded-sm border border-slate-400/80 bg-gradient-to-r from-teal-600 via-cyan-400 to-amber-500 inline-block shrink-0" />
+                <span>H3 Res {h3Slice.summary?.resolution || 9}</span>
+              </span>
             )}
-
-            {hoveredEntity.type === 'h3' && (
-              <div>
-                <div className="font-bold text-teal-400 border-b border-slate-800 pb-1 mb-1.5 font-mono">
-                  H3 Res {hoveredEntity.data.h3_resolution}: {hoveredEntity.data.hex_id}
-                </div>
-                <div className="space-y-1 text-slate-300">
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Window (IST):</span>
-                    <span className="font-mono font-semibold text-white">
-                      {hoveredEntity.data.local_date} {hoveredEntity.data.hour_label_ist}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Total Pings / Devices:</span>
-                    <span className="font-mono font-semibold text-teal-300">
-                      {hoveredEntity.data.total_pings} / {hoveredEntity.data.distinct_devices}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Breakdown:</span>
-                    <span className="font-mono text-slate-200">{hoveredEntity.data.movement_summary}</span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Non-Vehicular / Dwell:</span>
-                    <span className="font-mono text-cyan-300">
-                      {hoveredEntity.data.non_vehicular_share_display} / {hoveredEntity.data.stationary_dwell_ratio_display}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <span className="text-slate-400">Status:</span>
-                    <span className="text-slate-200 text-right">{hoveredEntity.data.catchment_status_display}</span>
-                  </div>
-                </div>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() => setLegendExpanded((v) => !v)}
+              aria-expanded={legendExpanded}
+              aria-label={legendExpanded ? 'Collapse legend details' : 'Expand legend details'}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+            >
+              <span>{legendExpanded ? 'Less' : 'Details'}</span>
+              {legendExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+            </button>
           </div>
-        )}
-
-        {/* Kepler Map Floating Legend */}
-        <div className="absolute bottom-3 left-3 bg-slate-900/90 border border-slate-800/80 rounded-lg p-3 text-xs text-slate-200 backdrop-blur-md shadow-lg space-y-1.5">
-          <div className="font-semibold text-white text-xs flex items-center gap-1.5">
-            <Info className="w-3.5 h-3.5 text-blue-400" />
-            <span>Map Layers Legend</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-3 h-3 rounded-full border-2 border-white bg-blue-600 inline-block" />
-            <span>Candidate Store Centroids</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-4 h-2 rounded border border-blue-400/80 bg-blue-500/20 inline-block" />
-            <span>500m Buffer (Regular 32-gon)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-4 h-2 rounded border border-emerald-400/80 bg-emerald-500/30 inline-block" />
-            <span>Physical Overlap Lens</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="w-4 h-0.5 bg-amber-500 inline-block" />
-            <span>Directed Transit Vectors</span>
-          </div>
-          {layerVisibility?.h3Hexagons !== false && h3Slice && (
-            <div className="flex items-center gap-2" data-legend-item="h3-cells">
-              <span className="w-4 h-2.5 rounded-sm border border-slate-400/80 bg-gradient-to-r from-teal-600 via-cyan-400 to-amber-500 inline-block" />
-              <span>H3 Hourly Cells (Res {h3Slice.summary?.resolution || 9})</span>
+          {legendExpanded && (
+            <div className="pt-1 border-t border-slate-800/80 text-[10px] text-slate-400 space-y-0.5">
+              <div>Click pins, hexagons, lenses, or arcs to inspect detailed metrics; click canvas or press Esc to close.</div>
+              <div>SVG visualization approximation only; backend/dbt compute authoritative metric geometry.</div>
             </div>
           )}
-          <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
-            SVG visualization approximation only; backend/dbt compute authoritative metric geometry.
-          </div>
         </div>
       </div>
     </div>

@@ -12,7 +12,7 @@ class Settings(BaseSettings):
 
     API_TITLE: str = "GeoPulse Hyper-Local Mobility Analytics API"
     API_VERSION: str = "1.0.0"
-    API_DESCRIPTION: str = "Enterprise REST API for retail mobility analytics, store catchment overlaps, and customer cannibalization intelligence."
+    API_DESCRIPTION: str = "REST API for synthetic spatial mobility analytics, candidate store catchment overlaps, and cross-catchment transitions."
 
     # Execution mode: 'mock' (default offline local testing) or 'snowflake'
     DATA_SOURCE_MODE: Literal["mock", "snowflake"] = "mock"

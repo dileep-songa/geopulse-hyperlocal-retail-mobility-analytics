@@ -6,6 +6,7 @@ synthetic GPS schema specifications, and kinematic constants for the GeoPulse pl
 
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
@@ -155,3 +156,36 @@ def validate_coordinate(longitude: float, latitude: float) -> Optional[str]:
     if not (-90.0 <= latitude <= 90.0):
         return f"Latitude {latitude} is out of global range [-90.0, 90.0]."
     return None
+
+
+def resolve_processed_part_csv(
+    directory: str | Path,
+    preferred_filename: Optional[str] = None,
+    artifact_label: Optional[str] = None,
+) -> Path:
+    """Resolve a generated CSV part file inside a gitignored processed directory.
+
+    Prefers ``preferred_filename`` when present, otherwise selects the first
+    sorted ``part-*.csv`` or ``*.csv`` file, and raises ``FileNotFoundError``
+    with clear bootstrap instructions when artifacts have not been generated yet.
+    """
+    dir_path = Path(directory)
+    label = artifact_label or str(directory)
+    if preferred_filename:
+        preferred = dir_path / preferred_filename
+        if preferred.is_file():
+            return preferred
+
+    if dir_path.is_dir():
+        part_files = sorted(dir_path.glob("part-*.csv"))
+        if part_files:
+            return part_files[0]
+        any_csv = sorted(dir_path.glob("*.csv"))
+        if any_csv:
+            return any_csv[0]
+
+    raise FileNotFoundError(
+        f"Missing required offline fixture ({label}) under '{dir_path}'. "
+        "Generated datasets are gitignored on fresh clones; run "
+        "'python scripts/bootstrap_offline_fixtures.py' before executing offline tests."
+    )

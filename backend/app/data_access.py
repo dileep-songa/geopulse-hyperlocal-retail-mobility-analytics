@@ -133,7 +133,7 @@ class DataAccessLayer(ABC):
         destination_store_id: Optional[str] = None,
         max_duration_minutes: Optional[float] = None,
     ) -> List[CrossCatchmentTransitionSchema]:
-        """Fetch directional inter-catchment customer transitions."""
+        """Fetch directional inter-catchment synthetic device transitions."""
         pass
 
     @abstractmethod
@@ -143,7 +143,7 @@ class DataAccessLayer(ABC):
         calendar_date: Optional[str] = None,
         time_of_day: Optional[str] = None,
     ) -> List[HourlyStoreActivitySchema]:
-        """Fetch diurnal store footfall activity."""
+        """Fetch diurnal store catchment ping activity."""
         pass
 
     @abstractmethod
@@ -403,9 +403,6 @@ class MockDataAccessLayer(DataAccessLayer):
         if c_files:
             with open(c_files[0], "r", encoding="utf-8") as f:
                 for r in csv.DictReader(f):
-                    s_id = r["store_id"]
-                    if s_id in self.stores_dict:
-                        self.stores_dict[s_id]["geometry_wkt"] = r["geometry_wkt"]
                     s_id = r["store_id"]
                     if s_id in self.stores_dict:
                         self.stores_dict[s_id]["geometry_wkt"] = r["geometry_wkt"]
@@ -1529,6 +1526,8 @@ class SnowflakeDataAccessLayer(DataAccessLayer):
 _dal_registry_lock = threading.Lock()
 _snowflake_dal_instance: Optional[SnowflakeDataAccessLayer] = None
 _snowflake_dal_config_sig: Optional[tuple] = None
+_mock_dal_instance: Optional[MockDataAccessLayer] = None
+_mock_dal_data_dir: Optional[str] = None
 
 
 def _current_snowflake_config_signature() -> tuple:
@@ -1546,8 +1545,8 @@ def _current_snowflake_config_signature() -> tuple:
 
 
 def get_data_access_layer() -> DataAccessLayer:
-    """Dependency injector returning a shared Snowflake DAL in live mode or Mock DAL offline."""
-    global _snowflake_dal_instance, _snowflake_dal_config_sig
+    """Dependency injector returning a shared Snowflake DAL in live mode or cached Mock DAL offline."""
+    global _snowflake_dal_instance, _snowflake_dal_config_sig, _mock_dal_instance, _mock_dal_data_dir
     if settings.DATA_SOURCE_MODE == "snowflake":
         sig = _current_snowflake_config_signature()
         with _dal_registry_lock:
@@ -1557,14 +1556,23 @@ def get_data_access_layer() -> DataAccessLayer:
                 _snowflake_dal_instance = SnowflakeDataAccessLayer()
                 _snowflake_dal_config_sig = sig
             return _snowflake_dal_instance
-    return MockDataAccessLayer()
+
+    with _dal_registry_lock:
+        if _mock_dal_instance is None or _mock_dal_data_dir != settings.DATA_DIR:
+            _mock_dal_instance = MockDataAccessLayer()
+            _mock_dal_data_dir = settings.DATA_DIR
+        return _mock_dal_instance
 
 
 def close_data_access_connections() -> None:
-    """Safely close any shared warehouse connection during application shutdown."""
-    global _snowflake_dal_instance, _snowflake_dal_config_sig
+    """Safely close shared data-access instances and caches during application shutdown."""
+    global _snowflake_dal_instance, _snowflake_dal_config_sig, _mock_dal_instance, _mock_dal_data_dir
     with _dal_registry_lock:
         if _snowflake_dal_instance is not None:
             _snowflake_dal_instance.close()
             _snowflake_dal_instance = None
             _snowflake_dal_config_sig = None
+        if _mock_dal_instance is not None:
+            _mock_dal_instance.close()
+            _mock_dal_instance = None
+            _mock_dal_data_dir = None

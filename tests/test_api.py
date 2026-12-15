@@ -8,7 +8,9 @@ import os
 import sys
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+from src.config import resolve_processed_part_csv
 from backend.app.config import Settings
 from backend.app.main import app, health_check
 from backend.app.data_access import (
@@ -34,16 +36,34 @@ class TestGeoPulseAPI(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        resolve_processed_part_csv(
+            Path("data/processed/store_catchments"),
+            artifact_label="store_catchments CSV",
+        )
+        resolve_processed_part_csv(
+            Path("data/processed/week2_retail_analytics/hourly_store_activity"),
+            artifact_label="hourly_store_activity CSV",
+        )
         cls.dal = MockDataAccessLayer()
 
     def test_health_endpoint(self):
-        """Verify health check response structure and status code."""
-        res = health_check()
-        self.assertEqual(res.status, "healthy")
-        self.assertEqual(res.service, "geopulse-mobility-api")
-        self.assertEqual(res.version, "1.0.0")
-        self.assertEqual(res.data_source_mode, "mock")
-        self.assertIsNotNone(res.timestamp)
+        """Verify health check response structure in explicitly isolated mock mode."""
+        from backend.app.config import settings as app_settings
+        from backend.app.data_access import close_data_access_connections
+
+        try:
+            with patch.object(app_settings, "DATA_SOURCE_MODE", "mock"):
+                close_data_access_connections()
+                res = health_check()
+            self.assertEqual(res.status, "healthy")
+            self.assertEqual(res.service, "geopulse-mobility-api")
+            self.assertEqual(res.version, "1.0.0")
+            self.assertEqual(res.data_source_mode, "mock")
+            self.assertEqual(res.connection_status, "mock")
+            self.assertFalse(res.snowflake_connected)
+            self.assertIsNotNone(res.timestamp)
+        finally:
+            close_data_access_connections()
 
     def test_openapi_schema_generation(self):
         """Verify FastAPI generates a valid OpenAPI schema with all routes."""
@@ -331,6 +351,7 @@ class TestGeoPulseAPI(unittest.TestCase):
         """Verify Snowflake OAuth defaults and environment-variable overrides."""
         with patch.dict(os.environ, {}, clear=True):
             default_cfg = Settings(_env_file=None)
+            self.assertEqual(default_cfg.DATA_SOURCE_MODE, "mock")
             self.assertIsNone(default_cfg.SNOWFLAKE_ACCOUNT)
             self.assertIsNone(default_cfg.SNOWFLAKE_USER)
             self.assertIsNone(default_cfg.SNOWFLAKE_PASSWORD)
@@ -719,6 +740,25 @@ class TestGeoPulseAPI(unittest.TestCase):
         self.assertEqual(mock_connect.call_count, 1)
         self.assertEqual(max_concurrent_queries, 1)
         s_dal.close()
+
+    def test_mock_dal_caching_and_reset_lifecycle(self):
+        """Verify offline mock DAL caches across requests and clears cleanly on shutdown."""
+        from backend.app.data_access import close_data_access_connections
+        from backend.app.config import settings as app_settings
+
+        try:
+            with patch.object(app_settings, "DATA_SOURCE_MODE", "mock"):
+                close_data_access_connections()
+                m1 = get_data_access_layer()
+                m2 = get_data_access_layer()
+                self.assertIsInstance(m1, MockDataAccessLayer)
+                self.assertIs(m1, m2)
+
+                close_data_access_connections()
+                m3 = get_data_access_layer()
+                self.assertIsNot(m1, m3)
+        finally:
+            close_data_access_connections()
 
 
 if __name__ == "__main__":

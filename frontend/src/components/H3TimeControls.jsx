@@ -55,8 +55,9 @@ export default function H3TimeControls({
 
   return (
     <section
-      aria-label="Week 4 H3 Spatial-Temporal Explorer"
-      className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3 text-xs shadow-lg"
+      id="h3-timeline"
+      aria-label="GeoPulse H3 Spatial-Temporal Explorer"
+      className="gp-panel border border-slate-800 rounded-xl p-3.5 sm:p-4 space-y-2.5 text-xs shadow-lg"
     >
       {/* Top Row: Title, Resolution Switcher, Date Switcher, and Transport Controls */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
@@ -183,9 +184,9 @@ export default function H3TimeControls({
           <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
           <span>
             {h3Status === 'loading'
-              ? 'Loading Week 4 H3 hourly cells...'
+              ? 'Loading H3 hourly mobility cells...'
               : h3StatusMessage ||
-                'Week 4 H3 hourly telemetry is unavailable for the current backend data source.'}
+                'H3 hourly telemetry is unavailable for the current backend data source.'}
           </span>
         </div>
       )}
@@ -241,10 +242,10 @@ export default function H3TimeControls({
                     onClick={() => onChangeHour?.(h)}
                     className={`py-1 rounded text-[10px] font-mono transition-colors border ${
                       isSelected
-                        ? 'bg-teal-600 border-teal-400 text-white font-bold'
+                        ? 'bg-teal-600 border-teal-400 text-white font-bold shadow-sm'
                         : hasData
-                          ? 'bg-slate-800 border-teal-800/70 text-teal-300 hover:bg-slate-700'
-                          : 'bg-slate-900 border-slate-800 text-slate-500 hover:text-slate-300'
+                          ? 'bg-slate-900 border-teal-800/70 text-teal-300 hover:bg-slate-800'
+                          : 'bg-slate-950/70 border-dashed border-slate-800 text-slate-400 hover:text-slate-200'
                     }`}
                     title={`${String(h).padStart(2, '0')}:00 IST — ${
                       hasData ? 'Observed synthetic pings' : 'no_observation (empty hour)'

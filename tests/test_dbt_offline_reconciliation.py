@@ -22,10 +22,12 @@ import csv
 from datetime import datetime, timezone
 from decimal import Decimal
 import os
+from pathlib import Path
 import re
 import unittest
 import duckdb
 
+from src.config import resolve_processed_part_csv
 from src.temporal_mobility_analytics import (
     TemporalMobilityEngine,
     wgs84_to_utm43n,
@@ -67,10 +69,24 @@ class TestDbtOfflineReconciliation(unittest.TestCase):
     def setUpClass(cls):
         cls.con = duckdb.connect(database=":memory:")
 
-        stores_path = "data/reference/synthetic_store_locations.csv"
-        pings_path = "data/raw/synthetic_mobility_pings.csv"
-        catchments_path = "data/processed/week2_verification/store_catchments/part-00000-add80fd6-392e-4363-9704-248ee09f2202-c000.csv"
-        memberships_path = "data/processed/week2_verification/store_catchment_memberships/part-00000-39b544ad-119e-4473-819c-c8304a9025af-c000.csv"
+        stores_path = Path("data/reference/synthetic_store_locations.csv")
+        pings_path = Path("data/raw/synthetic_mobility_pings.csv")
+        if not pings_path.is_file():
+            raise FileNotFoundError(
+                f"Missing canonical raw mobility CSV at '{pings_path}'. "
+                "Run 'python scripts/bootstrap_offline_fixtures.py' to regenerate gitignored offline fixtures."
+            )
+
+        catchments_path = resolve_processed_part_csv(
+            "data/processed/week2_verification/store_catchments",
+            preferred_filename="part-00000-add80fd6-392e-4363-9704-248ee09f2202-c000.csv",
+            artifact_label="Week 2 verification store_catchments",
+        )
+        memberships_path = resolve_processed_part_csv(
+            "data/processed/week2_verification/store_catchment_memberships",
+            preferred_filename="part-00000-39b544ad-119e-4473-819c-c8304a9025af-c000.csv",
+            artifact_label="Week 2 verification store_catchment_memberships",
+        )
 
         with open(stores_path, "r", encoding="utf-8") as f:
             store_rows = list(csv.DictReader(f))
@@ -88,6 +104,9 @@ class TestDbtOfflineReconciliation(unittest.TestCase):
         cls.py_opp = cls.py_engine.compute_fct_temporal_opportunity(cls.py_pings)
         cls.py_cannibalization = cls.py_engine.compute_fct_store_cannibalization_analysis(cls.py_pings)
         cls.py_network_cannibalization = cls.py_engine.compute_fct_network_cannibalization_summary(cls.py_pings)
+
+        pings_sql_path = pings_path.as_posix()
+        memberships_sql_path = memberships_path.as_posix()
 
         # Load complete raw mobility observations (10,000 pings)
         cls.con.execute(f"""
@@ -110,7 +129,7 @@ class TestDbtOfflineReconciliation(unittest.TestCase):
                 CAST(accuracy_meters AS DOUBLE) AS accuracy_meters,
                 movement_mode,
                 data_provenance
-            FROM read_csv_auto('{pings_path}', all_varchar=true);
+            FROM read_csv_auto('{pings_sql_path}', all_varchar=true);
         """)
 
         # Load canonical catchment memberships (4,051 records across 3,956 unique pings)
@@ -137,7 +156,7 @@ class TestDbtOfflineReconciliation(unittest.TestCase):
                 CURRENT_TIMESTAMP AS _ingested_at,
                 'part-00000.csv' AS _staged_file_name,
                 1 AS _staged_file_row_number
-            FROM read_csv_auto('{memberships_path}', all_varchar=true);
+            FROM read_csv_auto('{memberships_sql_path}', all_varchar=true);
         """)
 
         # Load intermediate overlap tagged view (4,051 records)

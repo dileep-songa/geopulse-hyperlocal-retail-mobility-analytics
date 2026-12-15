@@ -457,11 +457,15 @@ class TestMobilityInputValidation(unittest.TestCase):
     def test_actual_mobility_csv_sample_validation(self):
         """Verify actual raw mobility dataset passes validation (first 500 records)."""
         raw_path = Path("data/raw/synthetic_mobility_pings.csv")
-        if raw_path.exists():
-            res = validate_mobility_csv(raw_path, max_records=500)
-            self.assertTrue(res["valid"])
-            self.assertEqual(res["record_count"], 500)
-            self.assertEqual(res["unique_pings"], 500)
+        if not raw_path.is_file():
+            self.fail(
+                f"Missing required synthetic telemetry at '{raw_path}'. "
+                "Run 'python scripts/bootstrap_offline_fixtures.py' before running spatial validation tests."
+            )
+        res = validate_mobility_csv(raw_path, max_records=500)
+        self.assertTrue(res["valid"])
+        self.assertEqual(res["record_count"], 500)
+        self.assertEqual(res["unique_pings"], 500)
 
 
 class TestOverlapDistributionAndReconciliation(unittest.TestCase):
@@ -507,27 +511,32 @@ class TestOverlapDistributionAndReconciliation(unittest.TestCase):
 
     def test_actual_memberships_csv_overlap_reconciliation(self):
         """Verify actual generated memberships CSV reconciles disjoint overlap categories."""
-        csv_path = Path("data/processed/store_catchment_memberships/part-00000.csv")
-        if csv_path.exists():
-            with open(csv_path, "r", encoding="utf-8") as f:
-                reader = csv.DictReader(f)
-                memberships = list(reader)
+        from src.config import resolve_processed_part_csv
 
-            dist = calculate_overlap_distribution(memberships)
-            self.assertEqual(dist["total_unique_matched_pings"], 3956)
-            self.assertEqual(dist["pings_exactly_one_catchment"], 3861)
-            self.assertEqual(dist["pings_exactly_two_catchments"], 95)
-            self.assertEqual(dist["pings_three_or_more_catchments"], 0)
-            self.assertEqual(dist["pings_multiple_catchments"], 95)
-            self.assertTrue(dist["reconciled"])
+        csv_path = resolve_processed_part_csv(
+            Path("data/processed/store_catchment_memberships"),
+            preferred_filename="part-00000.csv",
+            artifact_label="store_catchment_memberships CSV",
+        )
+        with open(csv_path, "r", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            memberships = list(reader)
 
-            # Verify sum of categories matches total
-            reconciled_sum = (
-                dist["pings_exactly_one_catchment"]
-                + dist["pings_exactly_two_catchments"]
-                + dist["pings_three_or_more_catchments"]
-            )
-            self.assertEqual(reconciled_sum, dist["total_unique_matched_pings"])
+        dist = calculate_overlap_distribution(memberships)
+        self.assertEqual(dist["total_unique_matched_pings"], 3956)
+        self.assertEqual(dist["pings_exactly_one_catchment"], 3861)
+        self.assertEqual(dist["pings_exactly_two_catchments"], 95)
+        self.assertEqual(dist["pings_three_or_more_catchments"], 0)
+        self.assertEqual(dist["pings_multiple_catchments"], 95)
+        self.assertTrue(dist["reconciled"])
+
+        # Verify sum of categories matches total
+        reconciled_sum = (
+            dist["pings_exactly_one_catchment"]
+            + dist["pings_exactly_two_catchments"]
+            + dist["pings_three_or_more_catchments"]
+        )
+        self.assertEqual(reconciled_sum, dist["total_unique_matched_pings"])
 
 
 class TestSpatialAnalysisConfig(unittest.TestCase):

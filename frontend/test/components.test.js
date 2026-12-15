@@ -13,6 +13,14 @@ import {
   formatObservationTimestamp,
   formatObservationWindow,
 } from '../src/utils/formatters.js';
+import {
+  buildStoreColorMap,
+  buildStoreCompositionSeries,
+  buildH3HourlyProfile,
+  buildPairwiseOverlapSeries,
+  buildTopTransitionsSeries,
+} from '../src/utils/analyticsHelpers.js';
+import { indexH3HourlyRows } from '../src/utils/h3Helpers.js';
 
 test('Verify MOCK_STORES contains all 4 candidate stores with valid coordinates', () => {
   assert.strictEqual(MOCK_STORES.length, 4);
@@ -139,6 +147,7 @@ test('Verify dashboard removes Week 3 Milestone and preserves branding, provenan
   assert.ok(appSrc.includes('GeoPulse · Hyper-Local Retail Mobility Analytics'));
   assert.ok(appSrc.includes('Candidate stores and pings are synthetic constructs (geopulse_synthetic_v1).'));
   assert.ok(appSrc.includes('Synthetic mobility trajectory overlap; not indicative of commercial revenue cannibalization.'));
+  assert.ok(!kpiSrc.includes('Synthetic mobility trajectory overlap'), 'Disclaimer must not appear in top KPIBanner');
   assert.ok(appSrc.includes('formatObservationWindow('));
   assert.ok(kpiSrc.includes('formatObservationWindow('));
   assert.ok(cssSrc.includes('.font-sans'));
@@ -170,6 +179,8 @@ test('Audit all JSX/HTML utility class references against index.css definitions'
     new URL('../src/components/KeplerMap.jsx', import.meta.url),
     new URL('../src/components/KeplerGlMap.jsx', import.meta.url),
     new URL('../src/components/CustomSvgMap.jsx', import.meta.url),
+    new URL('../src/components/MapFeatureInspector.jsx', import.meta.url),
+    new URL('../src/components/AnalyticsInsights.jsx', import.meta.url),
     new URL('../src/components/StoreTable.jsx', import.meta.url),
     new URL('../src/components/OverlapMatrix.jsx', import.meta.url),
     new URL('../src/components/TransitionsPanel.jsx', import.meta.url),
@@ -217,4 +228,123 @@ test('Audit all JSX/HTML utility class references against index.css definitions'
     [],
     `Missing CSS utility definitions in frontend/src/index.css: ${missing.join(', ')}`
   );
+  assert.ok(cssSrc.includes('prefers-reduced-motion'), 'index.css must respect reduced-motion preferences');
+});
+
+test('Verify AnalyticsInsights derivation helpers use stores[].color, accurate Devices terminology, and zero invented hours', () => {
+  const kpiSrc = readFileSync(new URL('../src/components/KPIBanner.jsx', import.meta.url), 'utf8');
+  const tableSrc = readFileSync(new URL('../src/components/StoreTable.jsx', import.meta.url), 'utf8');
+  assert.ok(!kpiSrc.includes('Visitors'), 'KPIBanner should refer to Devices rather than Visitors');
+  assert.ok(!tableSrc.includes('Visitors'), 'StoreTable should refer to Devices rather than Visitors');
+  assert.ok(kpiSrc.includes('Catchment-Reached Devices'), 'KPI 1 must clarify catchment-reached population');
+  assert.ok(kpiSrc.includes('of 500 generated devices'), 'KPI 1 must show 350 of 500 generated devices');
+  assert.ok(kpiSrc.includes('150 generated devices not observed'), 'KPI 1 must explain 150 devices outside candidate catchments');
+
+  const colorMap = buildStoreColorMap(MOCK_STORES);
+  assert.strictEqual(colorMap.STORE_A, MOCK_STORES[0].color);
+  assert.strictEqual(colorMap.STORE_B, MOCK_STORES[1].color);
+
+  const comp = buildStoreCompositionSeries(MOCK_STORE_CANNIBALIZATION, MOCK_STORES);
+  assert.strictEqual(comp.length, 4);
+  for (const row of comp) {
+    assert.strictEqual(row.exclusiveDevices + row.multiStoreDevices, row.totalDevices);
+    assert.strictEqual(row.color, colorMap[row.storeId]);
+  }
+
+  const h3Sample = indexH3HourlyRows([
+    { h3_resolution: 9, hex_id: '8961892e893ffff', local_date: '2026-11-16', hour_of_day: 9, total_pings: 15, distinct_devices: 5, observed_intersecting_store_ids_in_local_date: 'STORE_B', observed_catchment_status_in_hour: 'exclusive' },
+    { h3_resolution: 9, hex_id: '8961892e893ffff', local_date: '2026-11-16', hour_of_day: 16, total_pings: 0, distinct_devices: 0, observed_intersecting_store_ids_in_local_date: 'STORE_B', observed_catchment_status_in_hour: 'no_observation' },
+  ]);
+  const profile = buildH3HourlyProfile(h3Sample, { resolution: 9, localDate: '2026-11-16' });
+  assert.strictEqual(profile.hours.length, 24);
+  assert.strictEqual(profile.observedHoursCount, 1);
+  assert.strictEqual(profile.totalSlotPings, 15);
+  assert.strictEqual(profile.hours[9].isObserved, true);
+  assert.strictEqual(profile.hours[16].status, 'no_observation');
+  assert.strictEqual(profile.hours[16].totalPings, 0);
+
+  const overlap = buildPairwiseOverlapSeries(MOCK_PAIRWISE_OVERLAP, 'STORE_A');
+  assert.strictEqual(overlap.length, 3);
+  assert.strictEqual(overlap[0].pairKey, 'STORE_A_STORE_B');
+  assert.strictEqual(overlap[0].isIntersecting, true);
+
+  const topTrans = buildTopTransitionsSeries(MOCK_TRANSITIONS, null, 3);
+  assert.strictEqual(topTrans.length, 3);
+  assert.ok(topTrans[0].totalTransitions >= topTrans[1].totalTransitions);
+});
+
+test('Verify KPI provenance guard, StoreTable button accessibility, and mobile H3 chart tick thinning', () => {
+  const kpiSrc = readFileSync(new URL('../src/components/KPIBanner.jsx', import.meta.url), 'utf8');
+  const tableSrc = readFileSync(new URL('../src/components/StoreTable.jsx', import.meta.url), 'utf8');
+  const insightsSrc = readFileSync(new URL('../src/components/AnalyticsInsights.jsx', import.meta.url), 'utf8');
+  const h3ControlsSrc = readFileSync(new URL('../src/components/H3TimeControls.jsx', import.meta.url), 'utf8');
+  const mapHelpersSrc = readFileSync(new URL('../src/utils/mapHelpers.js', import.meta.url), 'utf8');
+  const svgSrc = readFileSync(new URL('../src/components/CustomSvgMap.jsx', import.meta.url), 'utf8');
+
+  // 1. Canonical 500/150 KPI claim must be guarded by provenance + study area + expected counts
+  assert.ok(kpiSrc.includes('isCanonicalSyntheticDataset'));
+  assert.ok(kpiSrc.includes("kpis.data_provenance === 'geopulse_synthetic_v1'"));
+  assert.ok(kpiSrc.includes("kpis.study_area_id === 'GEOPULSE_STUDY_AREA'"));
+  assert.ok(kpiSrc.includes('kpis.total_membership_pings) === 4051'));
+  assert.ok(kpiSrc.includes('isCanonicalSynthetic &&'));
+  assert.ok(kpiSrc.includes('Distinct devices observed in candidate 500 m catchments'));
+
+  // 2. StoreTable provides semantic keyboard-accessible button inside cell without row role="button"
+  assert.ok(!tableSrc.includes('role="button"'), 'Must not assign button role to <tr>');
+  assert.ok(tableSrc.includes('<button'));
+  assert.ok(tableSrc.includes('type="button"'));
+  assert.ok(tableSrc.includes('aria-pressed={isSelected}'));
+  assert.ok(tableSrc.includes('e.stopPropagation()'));
+
+  // 3. AnalyticsInsights keeps 24 accessible bars while thinning visible tick labels on mobile
+  assert.ok(insightsSrc.includes('slot.hour % 3 === 0'));
+  assert.ok(insightsSrc.includes('hidden sm:inline'));
+  assert.ok(insightsSrc.includes('aria-label={`${slot.label} IST'));
+
+  // 4. User-facing labels must not expose internal Week 4 milestone names or stale Visitors wording
+  assert.ok(!h3ControlsSrc.includes('Week 4'));
+  assert.ok(!mapHelpersSrc.includes('Week 4'));
+  assert.ok(!svgSrc.includes('Week 4'));
+  assert.ok(!svgSrc.includes('Visitors'));
+  assert.ok(svgSrc.includes('aria-expanded={legendExpanded}'), 'SVG legend must support compact collapsible mode');
+  assert.ok(svgSrc.includes("clamp(420px, 56vh, 560px)"), 'SVG canvas must use responsive height bounds matching Kepler map');
+  assert.ok(!svgSrc.includes('cursor-default flex-1'), 'SVG canvas must not use flex-1 intrinsic height expansion');
+  assert.ok(svgSrc.includes("maxHeight: '100%'"), 'SVG element must constrain height to parent container');
+  assert.ok(!insightsSrc.includes('exclusivePct.toFixed(1)'), 'Exclusive share must use 2 decimals');
+  assert.ok(insightsSrc.includes('exclusivePct.toFixed(2)'));
+  assert.ok(insightsSrc.includes('Disjoint (0.00% GOR)'));
+
+  const overlapSrc = readFileSync(new URL('../src/components/OverlapMatrix.jsx', import.meta.url), 'utf8');
+  const transSrc = readFileSync(new URL('../src/components/TransitionsPanel.jsx', import.meta.url), 'utf8');
+  assert.ok(overlapSrc.includes('No matching overlap records'));
+  assert.ok(transSrc.includes('No matching transition records'));
+});
+
+test('Verify CSS cascade order, consistent table formatting, and accessible error recovery', () => {
+  const cssSrc = readFileSync(new URL('../src/index.css', import.meta.url), 'utf8');
+  const appSrc = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+  const headerSrc = readFileSync(new URL('../src/components/Header.jsx', import.meta.url), 'utf8');
+  const spinnerSrc = readFileSync(new URL('../src/components/LoadingSpinner.jsx', import.meta.url), 'utf8');
+  const tableSrc = readFileSync(new URL('../src/components/StoreTable.jsx', import.meta.url), 'utf8');
+  const transSrc = readFileSync(new URL('../src/components/TransitionsPanel.jsx', import.meta.url), 'utf8');
+
+  // Mobile-first .hidden base rule must precede responsive overrides so md:flex & sm:block are not masked
+  const hiddenIdx = cssSrc.indexOf('.hidden { display: none; }');
+  const smBlockIdx = cssSrc.indexOf('.sm\\:block { display: block; }');
+  const mdFlexIdx = cssSrc.indexOf('.md\\:flex { display: flex; }');
+  assert.ok(hiddenIdx >= 0 && smBlockIdx > hiddenIdx && mdFlexIdx > hiddenIdx);
+
+  // Header subtitle avoids immediate duplicate "Spatial Intelligence" phrasing
+  assert.ok(!headerSrc.includes('Indiranagar Spatial Intelligence'));
+
+  // Table headers and numeric precision stay consistent across analytics views
+  assert.ok(tableSrc.includes('Multi-Store Rate'));
+  assert.ok(!tableSrc.includes('Multi-Visit Rate'));
+  assert.ok(transSrc.includes('Number(t.median_transit_minutes).toFixed(2)'));
+  assert.ok(transSrc.includes('Number(t.mean_transit_speed_mps).toFixed(2)'));
+
+  // Loading and API failure states expose semantic ARIA live/alert roles and retry action
+  assert.ok(spinnerSrc.includes('role="status"'));
+  assert.ok(appSrc.includes('role="alert"'));
+  assert.ok(appSrc.includes('Retry Connection'));
 });
